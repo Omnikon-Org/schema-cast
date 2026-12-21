@@ -1,4 +1,4 @@
-import Ajv2020 from 'ajv/dist/2020';
+import Ajv2020 from 'ajv/dist/2020.js';
 import { SchemaValidationError, ValidationIssue } from './errors';
 
 const ajv2020 = new Ajv2020({
