@@ -76,7 +76,7 @@ describe('Mongoose Generator (Graph IR)', () => {
     });
 
     const code = generateMongoose(graph);
-    expect(code).not.toContain('  id:'); // Primary 'id' skipped for MongoDB _id
+    expect(code).toContain('id: { type: String, required: true, unique: true },');
     expect(code).toContain('  // primaryKey\n  code:');
     expect(code).toContain("collection: 'members'");
     expect(code).toContain('timestamps: true');
@@ -86,21 +86,26 @@ describe('Mongoose Generator (Graph IR)', () => {
     const mod = evaluateGeneratedMongoose(code);
     const schema = mod.MemberSchema;
     expect(schema).toBeInstanceOf(Schema);
+    expect(schema.path('id')?.instance).toBe('String');
+    expect(schema.path('id')?.isRequired).toBe(true);
     expect(schema.path('email')).toBeDefined();
     expect(schema.path('deletedAt')).toBeDefined();
     expect(schema.path('joinedAt')?.instance).toBe('Date');
     expect(schema.options.collection).toBe('members');
     expect(schema.options.timestamps).toBe(true);
+    expect(schema.indexes().some(([fields]) => fields.email === 1 && fields.status === 1)).toBe(true);
 
     const Model =
       mongoose.models.MemberTest || mongoose.model('MemberTest', schema);
 
     const validDoc = new Model({
+      id: '550e8400-e29b-41d4-a716-446655440000',
       email: 'a@b.com',
       code: 'USR001',
       age: 25,
     });
     expect(validDoc.validateSync()).toBeUndefined();
+    expect((validDoc as any).id).toBe('550e8400-e29b-41d4-a716-446655440000');
     expect((validDoc as any).status).toBe('active');
     expect((validDoc as any).verified).toBe(false);
 
@@ -112,6 +117,7 @@ describe('Mongoose Generator (Graph IR)', () => {
     });
     const err = invalidDoc.validateSync();
     expect(err).toBeDefined();
+    expect(err?.errors.id).toBeDefined();
     expect(err?.errors.code).toBeDefined();
     expect(err?.errors.age).toBeDefined();
     expect(err?.errors.status).toBeDefined();
@@ -154,6 +160,50 @@ describe('Mongoose Generator (Graph IR)', () => {
 
     const mod = evaluateGeneratedMongoose(relCode);
     expect(mod.ArticleSchema.path('externalId')?.instance).toBe('ObjectId');
+
+    const postMod = evaluateGeneratedMongoose(code);
+    expect(postMod.PostSchema.path('authorId')?.instance).toBe('ObjectId');
+    expect((postMod.PostSchema.path('authorId') as any)?.options?.ref).toBe('User');
+  });
+
+  it('handles default _id when no primaryKey is defined, explicit _id without duplicate unique, null types, and softDelete collisions', () => {
+    const noPkGraph = compileJsonSchema({
+      title: 'SimpleNote',
+      type: 'object',
+      'x-schema-cast': { softDelete: true },
+      properties: {
+        body: { type: 'string' },
+        meta: { type: 'null' },
+        deletedAt: { type: 'string', format: 'date-time' },
+      },
+      required: ['body'],
+    });
+
+    const noPkCode = generateMongoose(noPkGraph);
+    // Should not emit duplicate deletedAt
+    expect(noPkCode.match(/deletedAt:/g)?.length).toBe(1);
+
+    const noPkMod = evaluateGeneratedMongoose(noPkCode);
+    expect(noPkMod.SimpleNoteSchema.path('_id')?.instance).toBe('ObjectId');
+    expect(noPkMod.SimpleNoteSchema.path('meta')?.instance).toBe('Mixed');
+    expect(noPkMod.SimpleNoteSchema.path('deletedAt')?.instance).toBe('Date');
+
+    const explicitIdGraph = compileJsonSchema({
+      title: 'ExplicitMongoId',
+      type: 'object',
+      properties: {
+        _id: { type: 'string', 'x-schema-cast': { primaryKey: true } },
+        id: { type: 'string', format: 'uuid', 'x-schema-cast': { primaryKey: true } },
+      },
+      required: ['_id', 'id'],
+    });
+
+    const explicitCode = generateMongoose(explicitIdGraph);
+    expect(explicitCode).toContain('_id: { type: String, required: true },');
+    expect(explicitCode).toContain('id: { type: String, required: true, unique: true },');
+    const explicitMod = evaluateGeneratedMongoose(explicitCode);
+    expect(explicitMod.ExplicitMongoIdSchema.path('_id')?.instance).toBe('String');
+    expect(explicitMod.ExplicitMongoIdSchema.path('id')?.instance).toBe('String');
   });
 
   it('safely escapes special property names, enum values, and string defaults', () => {
@@ -187,7 +237,7 @@ describe('Mongoose Generator (Graph IR)', () => {
     };
 
     const code = generateMongoose(legacy);
-    expect(code).not.toContain('id:');
+    expect(code).toContain('id: { type: String, required: true, unique: true },');
     expect(code).toContain('title: { type: String, required: true, unique: true },');
     const mod = evaluateGeneratedMongoose(code);
     expect(mod.LegacyWidgetSchema).toBeInstanceOf(Schema);

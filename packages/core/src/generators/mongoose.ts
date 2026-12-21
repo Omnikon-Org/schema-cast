@@ -48,10 +48,6 @@ export function generateMongoose(input: SchemaGraph | SchemaDefinition): string 
   lines.push(`export const ${schemaVar} = new Schema({`);
 
   for (const prop of Object.values(graph.root.properties)) {
-    // Skip 'id' if it is marked as primaryKey, as MongoDB uses '_id' by default.
-    if (prop.metadata?.primaryKey && prop.name === 'id') {
-      continue;
-    }
     lines.push(renderProperty(prop, '  ', graph));
   }
 
@@ -99,6 +95,15 @@ function buildSchemaOptions(graph: SchemaGraph): string[] {
   return opts;
 }
 
+function nodeFormatComment(node: TypeNode): string | undefined {
+  if (node.kind === 'primitive' && node.primitive === 'string' && node.format) {
+    if (node.format !== 'date-time' && node.format !== 'date') {
+      return `format: ${node.format}`;
+    }
+  }
+  return undefined;
+}
+
 function resolveRelationTargetModel(node: TypeNode, graph: SchemaGraph): string | undefined {
   if (node.kind === 'ref') {
     const def = graph.definitions[node.target];
@@ -114,6 +119,7 @@ function renderProperty(prop: PropertyNode, indent: string, graph: SchemaGraph):
   const comments: string[] = [];
   if (prop.description) comments.push(prop.description);
   if (prop.metadata?.primaryKey) comments.push('primaryKey');
+  if (nodeFormatComment(prop.type)) comments.push(nodeFormatComment(prop.type)!);
   if (prop.metadata?.dbType) comments.push(`dbType: ${prop.metadata.dbType}`);
   if (prop.metadata?.ownership) comments.push('ownership: true');
   if (prop.metadata?.cascadeDelete) {
@@ -268,7 +274,9 @@ function buildScalarOptions(
   }
 
   if (prop.required) opts.push('required: true');
-  if (prop.metadata?.unique || prop.metadata?.primaryKey) opts.push('unique: true');
+  if ((prop.metadata?.unique || prop.metadata?.primaryKey) && prop.name !== '_id') {
+    opts.push('unique: true');
+  }
 
   const defaultVal = prop.default !== undefined ? prop.default : node.default;
   if (defaultVal !== undefined) {

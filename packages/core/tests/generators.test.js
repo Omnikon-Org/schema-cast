@@ -42,7 +42,7 @@ describe('Generators', () => {
     it('should generate valid Mongoose schema', () => {
         const output = generateMongoose(mockSchema);
         expect(output).toContain('export const UserSchema = new Schema({');
-        expect(output).not.toContain('id:'); // Primary id is skipped
+        expect(output).toContain('id: { type: String, required: true, unique: true },');
         expect(output).toContain('email: { type: String, required: true, unique: true },');
         expect(output).toContain('age: { type: Number },');
         expect(output).toContain("role: { type: String, default: 'user', enum: ['admin', 'user', 'guest'] },");
