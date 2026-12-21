@@ -34,7 +34,7 @@ export function parseTargetsOption(raw?: string): GeneratorTarget[] | undefined 
     .filter(Boolean);
 
   if (parts.length === 0) {
-    throw new Error('Error: --targets must specify at least one target (ts, zod, mongoose, postgres)');
+    throw new Error('--targets must specify at least one target (ts, zod, mongoose, postgres)');
   }
 
   const resolved: GeneratorTarget[] = [];
@@ -78,7 +78,11 @@ export function processSchemaFile(
     .replace(/\.(json|yaml|yml)$/i, '');
 
   const dir = outDir || path.dirname(resolvedPath);
-  if (!fs.existsSync(dir)) {
+  if (fs.existsSync(dir)) {
+    if (!fs.statSync(dir).isDirectory()) {
+      throw new Error(`Output path is not a directory: ${dir}`);
+    }
+  } else {
     fs.mkdirSync(dir, { recursive: true });
   }
 
@@ -117,19 +121,25 @@ export function processDirectory(
   dirPath: string,
   outDir: string | undefined,
   targets?: GeneratorTarget[]
-) {
+): number {
+  let count = 0;
   const files = fs.readdirSync(dirPath);
   for (const file of files) {
     const fullPath = path.join(dirPath, file);
     const stat = fs.statSync(fullPath);
     if (stat.isDirectory()) {
-      processDirectory(fullPath, outDir, targets);
+      count += processDirectory(fullPath, outDir, targets);
     } else if (
       file.endsWith('.schema.json') ||
       file.endsWith('.schema.yaml') ||
       file.endsWith('.schema.yml')
     ) {
       processSchemaFile(fullPath, outDir, targets);
+      count++;
     }
   }
+  if (count === 0) {
+    console.warn(`Warning: No *.schema.json, *.schema.yaml, or *.schema.yml files found in ${dirPath}`);
+  }
+  return count;
 }
