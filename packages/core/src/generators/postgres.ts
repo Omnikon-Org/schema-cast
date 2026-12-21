@@ -2,6 +2,7 @@ import pluralize from 'pluralize';
 import { legacySchemaToGraph } from '../compiler/jsonSchemaParser';
 import {
   ArrayTypeNode,
+  DefinitionNode,
   PrimitiveTypeNode,
   PropertyNode,
   ScalarValue,
@@ -93,29 +94,212 @@ function formatSqlDefault(value: unknown, sqlType: string): string {
   return escapeSqlString(JSON.stringify(value));
 }
 
+interface ResolvedTargetPk {
+  modelName: string;
+  tableName: string;
+  colName: string;
+  sqlType: string;
+}
+
+function resolveDefinitionPk(
+  def: DefinitionNode,
+  propName: string,
+  graph: SchemaGraph
+): ResolvedTargetPk {
+  const modelName = def.metadata?.model || def.name;
+  const tableName = def.metadata?.tableName || pluralize(toSnakeCase(modelName));
+  if (def.type.kind !== 'object') {
+    throw new Error(
+      `Cannot generate FOREIGN KEY for "${propName}": referenced target "${modelName}" is not an object model`
+    );
+  }
+  const pkProp = Object.values(def.type.properties).find((p) => p.metadata?.primaryKey);
+  if (!pkProp) {
+    throw new Error(
+      `Cannot generate FOREIGN KEY for "${propName}": referenced model "${modelName}" has no primaryKey`
+    );
+  }
+  const resolvedPkType = resolveEmbeddedRef(pkProp.type, graph);
+  const sqlType = getPostgresColumnType(pkProp, resolvedPkType, graph);
+  return {
+    modelName,
+    tableName,
+    colName: toSnakeCase(pkProp.name),
+    sqlType,
+  };
+}
+
+function resolveRootPk(graph: SchemaGraph, rawTableName: string): ResolvedTargetPk {
+  const pkProp = Object.values(graph.root.properties).find((p) => p.metadata?.primaryKey);
+  if (!pkProp) {
+    throw new Error(
+      `Cannot generate join table for "${graph.root.name}": root model has no primaryKey`
+    );
+  }
+  const resolvedPkType = resolveEmbeddedRef(pkProp.type, graph);
+  const sqlType = getPostgresColumnType(pkProp, resolvedPkType, graph);
+  return {
+    modelName: graph.root.name,
+    tableName: rawTableName,
+    colName: toSnakeCase(pkProp.name),
+    sqlType,
+  };
+}
+
 export function generatePostgres(input: SchemaGraph | SchemaDefinition): string {
   const graph = isSchemaGraph(input) ? input : legacySchemaToGraph(input);
-  const rawTableName = pluralize(toSnakeCase(graph.root.name));
+  const rawTableName = graph.root.metadata?.tableName || pluralize(toSnakeCase(graph.root.name));
   const tableIdent = quoteIdentifier(rawTableName);
 
-  const lines: string[] = [];
-  lines.push(`CREATE TABLE ${tableIdent} (`);
-
   const fieldLines: string[] = [];
+  const postTableStatements: string[] = [];
+  const preTableComments: string[] = [];
+  const emittedCols = new Set<string>();
+
   for (const prop of Object.values(graph.root.properties)) {
+    const rel = prop.metadata?.relationship;
+
+    if (rel === 'many-to-many') {
+      if (prop.type.kind !== 'array' || prop.type.items.kind !== 'ref') {
+        throw new Error(
+          `Relationship "many-to-many" on "${prop.name}" requires an array of $ref items`
+        );
+      }
+      const def = graph.definitions[prop.type.items.target];
+      if (!def) {
+        throw new Error(
+          `Cannot resolve target definition "${prop.type.items.target}" for many-to-many "${prop.name}"`
+        );
+      }
+      const rootPk = resolveRootPk(graph, rawTableName);
+      const targetPk = resolveDefinitionPk(def, prop.name, graph);
+      const joinTable = `${rawTableName}_${targetPk.tableName}`;
+      const rootFkCol = `${toSnakeCase(rootPk.modelName)}_${rootPk.colName}`;
+      const targetFkCol =
+        `${toSnakeCase(targetPk.modelName)}_${targetPk.colName}` === rootFkCol
+          ? `target_${targetPk.colName}`
+          : `${toSnakeCase(targetPk.modelName)}_${targetPk.colName}`;
+
+      postTableStatements.push(
+        [
+          `CREATE TABLE ${quoteIdentifier(joinTable)} (`,
+          `  ${quoteIdentifier(rootFkCol)} ${rootPk.sqlType} NOT NULL REFERENCES ${quoteIdentifier(rootPk.tableName)}(${quoteIdentifier(rootPk.colName)}) ON DELETE CASCADE,`,
+          `  ${quoteIdentifier(targetFkCol)} ${targetPk.sqlType} NOT NULL REFERENCES ${quoteIdentifier(targetPk.tableName)}(${quoteIdentifier(targetPk.colName)}) ON DELETE CASCADE,`,
+          `  PRIMARY KEY (${quoteIdentifier(rootFkCol)}, ${quoteIdentifier(targetFkCol)})`,
+          ');',
+        ].join('\n')
+      );
+      continue;
+    }
+
+    if (rel === 'one-to-many') {
+      if (prop.type.kind === 'array' && prop.type.items.kind === 'ref') {
+        const def = graph.definitions[prop.type.items.target];
+        const targetTable =
+          def?.metadata?.tableName ||
+          (def ? pluralize(toSnakeCase(def.metadata?.model || def.name)) : prop.type.items.target);
+        preTableComments.push(
+          `-- one-to-many relationship "${prop.name}" is represented by foreign key on target table "${targetTable}"`
+        );
+      } else {
+        preTableComments.push(
+          `-- one-to-many relationship "${prop.name}" is represented by foreign key on child table`
+        );
+      }
+      continue;
+    }
+
+    const colName = toSnakeCase(prop.name);
+    emittedCols.add(colName);
     fieldLines.push(renderColumn(prop, '  ', graph));
   }
 
+  if (graph.root.metadata?.timestamps) {
+    if (!emittedCols.has('created_at')) {
+      emittedCols.add('created_at');
+      fieldLines.push('  created_at TIMESTAMP DEFAULT NOW()');
+    }
+    if (!emittedCols.has('updated_at')) {
+      emittedCols.add('updated_at');
+      fieldLines.push('  updated_at TIMESTAMP DEFAULT NOW()');
+    }
+  }
+
+  if (graph.root.metadata?.softDelete && !emittedCols.has('deleted_at')) {
+    emittedCols.add('deleted_at');
+    fieldLines.push('  deleted_at TIMESTAMP');
+  }
+
+  const lines: string[] = [];
+  if (preTableComments.length > 0) {
+    lines.push(...preTableComments);
+  }
+  lines.push(`CREATE TABLE ${tableIdent} (`);
   lines.push(fieldLines.join(',\n'));
   lines.push(');');
-  lines.push('');
 
+  if (graph.root.metadata?.indexes && graph.root.metadata.indexes.length > 0) {
+    const seenIndexes = new Set<string>();
+    for (const idx of graph.root.metadata.indexes) {
+      const cols = idx.fields.map((f) => toSnakeCase(f));
+      const sig = `${idx.unique ? 'U' : 'N'}:${cols.join(',')}`;
+      if (seenIndexes.has(sig)) continue;
+      seenIndexes.add(sig);
+
+      const idxName = idx.name || `idx_${rawTableName}_${cols.join('_')}`;
+      const uniqueKw = idx.unique ? 'UNIQUE ' : '';
+      const quotedCols = cols.map(quoteIdentifier).join(', ');
+      postTableStatements.push(
+        `CREATE ${uniqueKw}INDEX ${quoteIdentifier(idxName)} ON ${tableIdent} (${quotedCols});`
+      );
+    }
+  }
+
+  if (postTableStatements.length > 0) {
+    lines.push('');
+    lines.push(...postTableStatements);
+  }
+
+  lines.push('');
   return lines.join('\n');
 }
 
 function renderColumn(prop: PropertyNode, indent: string, graph: SchemaGraph): string {
   const rawColName = toSnakeCase(prop.name);
   const colIdent = quoteIdentifier(rawColName);
+  const rel = prop.metadata?.relationship;
+
+  if (rel === 'many-to-one' || rel === 'one-to-one') {
+    if (prop.type.kind !== 'ref') {
+      throw new Error(
+        `Relationship "${rel}" on "${prop.name}" requires a $ref target`
+      );
+    }
+    const def = graph.definitions[prop.type.target];
+    if (!def) {
+      throw new Error(
+        `Cannot resolve target definition "${prop.type.target}" for relationship "${prop.name}"`
+      );
+    }
+    const target = resolveDefinitionPk(def, prop.name, graph);
+    const sqlType = prop.metadata?.dbType
+      ? validateDbType(prop.metadata.dbType)
+      : target.sqlType;
+
+    const constraints: string[] = [];
+    if (prop.metadata?.primaryKey) constraints.push('PRIMARY KEY');
+    if (prop.required && !prop.metadata?.primaryKey) constraints.push('NOT NULL');
+    if ((rel === 'one-to-one' || prop.metadata?.unique) && !prop.metadata?.primaryKey) {
+      constraints.push('UNIQUE');
+    }
+    let refClause = `REFERENCES ${quoteIdentifier(target.tableName)}(${quoteIdentifier(target.colName)})`;
+    if (prop.metadata?.cascadeDelete) {
+      refClause += ' ON DELETE CASCADE';
+    }
+    constraints.push(refClause);
+    return `${indent}${colIdent} ${sqlType} ${constraints.join(' ')}`;
+  }
+
   const resolvedType = resolveEmbeddedRef(prop.type, graph);
   const sqlType = getPostgresColumnType(prop, resolvedType, graph);
 
