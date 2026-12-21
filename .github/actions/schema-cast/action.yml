@@ -1,0 +1,70 @@
+name: 'Schema Cast'
+description: 'Generate TypeScript, Zod, Mongoose, and PostgreSQL DDL from JSON Schema Draft 2020-12 files.'
+author: 'Omnikon'
+
+inputs:
+  schema-path:
+    description: 'Path to a JSON/YAML schema file or a directory of *.schema.json / *.schema.yaml files.'
+    required: true
+  output-path:
+    description: 'Directory where generated files will be written.'
+    required: false
+    default: 'generated'
+  targets:
+    description: 'Targets to generate: "all" or comma-separated list of ts, zod, mongoose, postgres.'
+    required: false
+    default: 'all'
+  node-version:
+    description: 'Node.js version to set up (must be >=20).'
+    required: false
+    default: '20'
+  schema-cast-version:
+    description: 'Version of the schema-cast npm package to install.'
+    required: false
+    default: '2.0.1'
+
+outputs:
+  generated-files:
+    description: 'Output directory containing generated files.'
+    value: ${{ steps.generate.outputs.generated-files }}
+  schema-cast-version:
+    description: 'Installed schema-cast CLI version.'
+    value: ${{ steps.generate.outputs.schema-cast-version }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Install Schema Cast CLI
+      id: install
+      shell: bash
+      env:
+        SCHEMA_CAST_VERSION: ${{ inputs.schema-cast-version }}
+      run: |
+        set -euo pipefail
+        if [ -z "$SCHEMA_CAST_VERSION" ]; then
+          echo "::error::Input 'schema-cast-version' must not be empty." >&2
+          exit 1
+        fi
+        CLI_PREFIX="$RUNNER_TEMP/schema-cast-cli"
+        mkdir -p "$CLI_PREFIX"
+        if ! npm install --no-save --no-audit --no-fund --prefix "$CLI_PREFIX" "schema-cast@${SCHEMA_CAST_VERSION}"; then
+          echo "::error::Failed to install schema-cast@${SCHEMA_CAST_VERSION} from npm." >&2
+          exit 1
+        fi
+        echo "cli-bin=$CLI_PREFIX/node_modules/.bin/schema-cast" >> "$GITHUB_OUTPUT"
+
+    - name: Generate code with Schema Cast
+      id: generate
+      shell: bash
+      env:
+        INPUT_SCHEMA_PATH: ${{ inputs.schema-path }}
+        INPUT_OUTPUT_PATH: ${{ inputs.output-path }}
+        INPUT_TARGETS: ${{ inputs.targets }}
+        SCHEMA_CAST_BIN: ${{ steps.install.outputs.cli-bin }}
+      run: |
+        "${{ github.action_path }}/run.sh"
