@@ -3,14 +3,14 @@
   "version": "2.0.0",
   "description": "CLI for schema-cast",
   "type": "commonjs",
-  "main": "dist/cli.js",
-  "module": "dist/cli.mjs",
-  "types": "dist/cli.d.ts",
+  "main": "dist/index.js",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/cli.d.ts",
-      "import": "./dist/cli.mjs",
-      "require": "./dist/cli.js"
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
     }
   },
   "bin": {
@@ -31,9 +31,11 @@
     "access": "public"
   },
   "dependencies": {
-    "schema-cast-core": "^2.0.0",
+    "ajv": "^8.20.0",
     "chokidar": "^3.0.0",
-    "commander": "^11.0.0"
+    "commander": "^11.0.0",
+    "js-yaml": "^4.2.0",
+    "pluralize": "^8.0.0"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
