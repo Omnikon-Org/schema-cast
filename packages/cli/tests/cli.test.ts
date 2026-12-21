@@ -1,0 +1,151 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { execFileSync, spawn } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+
+const CLI_BIN = path.resolve(__dirname, '../dist/cli.js');
+
+const SAMPLE_SCHEMA = {
+  name: 'Invoice',
+  fields: [
+    { name: 'id', type: 'uuid', required: true, primary: true },
+    { name: 'amount', type: 'number', required: true },
+    { name: 'paid', type: 'boolean', default: false },
+  ],
+};
+
+describe('Package & CLI Integration Tests', () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'schema-cast-cli-test-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('resolves @schema-cast/core in both CJS and ESM', async () => {
+    const cjsOut = execFileSync(
+      process.execPath,
+      ['-e', "const core = require('@schema-cast/core'); console.log(Object.keys(core).sort().join(','));"],
+      { encoding: 'utf-8' }
+    ).trim();
+    expect(cjsOut).toContain('generateTypeScript');
+    expect(cjsOut).toContain('parseSchemaFile');
+
+    const esmOut = execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        "import * as core from '@schema-cast/core'; console.log(Object.keys(core).sort().join(','));",
+      ],
+      { encoding: 'utf-8' }
+    ).trim();
+    expect(esmOut).toBe(cjsOut);
+  });
+
+  it('displays CLI help and version', () => {
+    const help = execFileSync(process.execPath, [CLI_BIN, '--help'], { encoding: 'utf-8' });
+    expect(help).toContain('Usage: schema-cast');
+    expect(help).toContain('generate [options]');
+    expect(help).toContain('watch [options]');
+
+    const version = execFileSync(process.execPath, [CLI_BIN, '--version'], { encoding: 'utf-8' }).trim();
+    expect(version).toBe('1.0.0');
+  });
+
+  it('generates all 4 outputs offline without login warnings', () => {
+    const schemaPath = path.join(tmpDir, 'invoice.schema.json');
+    const outDir = path.join(tmpDir, 'out');
+    fs.writeFileSync(schemaPath, JSON.stringify(SAMPLE_SCHEMA));
+
+    const stdout = execFileSync(
+      process.execPath,
+      [CLI_BIN, 'generate', '-i', schemaPath, '-o', outDir],
+      { encoding: 'utf-8' }
+    );
+
+    expect(stdout).toContain('Generated outputs for invoice');
+    expect(stdout).not.toContain('not logged in');
+    expect(fs.existsSync(path.join(outDir, 'invoice.types.ts'))).toBe(true);
+    expect(fs.existsSync(path.join(outDir, 'invoice.zod.ts'))).toBe(true);
+    expect(fs.existsSync(path.join(outDir, 'invoice.model.ts'))).toBe(true);
+    expect(fs.existsSync(path.join(outDir, 'invoice.sql'))).toBe(true);
+
+    const tsContent = fs.readFileSync(path.join(outDir, 'invoice.types.ts'), 'utf-8');
+    expect(tsContent).toContain('export interface Invoice {');
+  });
+
+  it('generates outputs from YAML schemas in directory mode (--all)', () => {
+    const schemasDir = path.join(tmpDir, 'schemas');
+    const outDir = path.join(tmpDir, 'out');
+    fs.mkdirSync(schemasDir);
+    fs.writeFileSync(
+      path.join(schemasDir, 'item.schema.yaml'),
+      'name: Item\nfields:\n  - name: id\n    type: uuid\n    required: true\n    primary: true\n'
+    );
+
+    const stdout = execFileSync(
+      process.execPath,
+      [CLI_BIN, 'generate', '-i', schemasDir, '-o', outDir, '--all'],
+      { encoding: 'utf-8' }
+    );
+
+    expect(stdout).toContain('Generated outputs for item');
+    expect(fs.existsSync(path.join(outDir, 'item.sql'))).toBe(true);
+  });
+
+  it('exits with code 1 and meaningful error on invalid input', () => {
+    let exitCode: number | null = null;
+    let stderr = '';
+    try {
+      execFileSync(process.execPath, [CLI_BIN, 'generate', '-i', path.join(tmpDir, 'missing.schema.json')], {
+        encoding: 'utf-8',
+        stdio: 'pipe',
+      });
+    } catch (err: any) {
+      exitCode = err.status;
+      stderr = err.stderr?.toString() || '';
+    }
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain('Error: Path does not exist');
+  });
+
+  it('runs watch mode offline and regenerates on initial scan', async () => {
+    const watchDir = path.join(tmpDir, 'watch');
+    const outDir = path.join(tmpDir, 'watch-out');
+    fs.mkdirSync(watchDir);
+    fs.writeFileSync(path.join(watchDir, 'invoice.schema.json'), JSON.stringify(SAMPLE_SCHEMA));
+
+    const child = spawn(process.execPath, [CLI_BIN, 'watch', '-i', watchDir, '-o', outDir], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    let stdout = '';
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString();
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        child.kill('SIGTERM');
+        reject(new Error(`Watch mode timed out. stdout=${stdout}`));
+      }, 8000);
+
+      const interval = setInterval(() => {
+        if (fs.existsSync(path.join(outDir, 'invoice.types.ts'))) {
+          clearInterval(interval);
+          clearTimeout(timeout);
+          child.kill('SIGTERM');
+          resolve();
+        }
+      }, 100);
+    });
+
+    expect(stdout).toContain('Watching for schema changes');
+    expect(stdout).not.toContain('not logged in');
+  });
+});
