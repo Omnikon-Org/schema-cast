@@ -55,7 +55,7 @@ describe('Package & CLI Integration Tests', () => {
     expect(help).toContain('watch [options]');
 
     const version = execFileSync(process.execPath, [CLI_BIN, '--version'], { encoding: 'utf-8' }).trim();
-    expect(version).toBe('1.0.0');
+    expect(version).toBe('2.0.0');
   });
 
   it('generates all 4 outputs offline without login warnings', () => {

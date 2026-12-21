@@ -12,7 +12,7 @@ const program = new Command();
 program
   .name('schema-cast')
   .description('Generate TypeScript, Zod, Mongoose, and PostgreSQL from single schema definition.')
-  .version('1.0.0');
+  .version('2.0.0');
 
 program
   .command('login')
