@@ -1,6 +1,6 @@
 {
   "name": "schema-cast",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "CLI for schema-cast",
   "type": "commonjs",
   "main": "dist/index.js",
@@ -21,9 +21,7 @@
   },
   "scripts": {
     "build": "tsup",
-    "test": "vitest run",
-    "prepack": "cp ../../README.md .",
-    "postpack": "rm -f README.md"
+    "test": "vitest run"
   },
   "author": "",
   "license": "MIT",
