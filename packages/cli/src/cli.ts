@@ -4,7 +4,6 @@ import { processSchemaFile, processDirectory } from './orchestrator';
 import { watchSchemas } from './watcher';
 import { loginCommand } from './commands/login';
 import { syncCommand } from './commands/sync';
-import { checkRateLimit } from './middleware/rateLimit';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -45,14 +44,12 @@ program
   .option('-i, --input <path>', 'Input schema file or directory')
   .option('-o, --out <path>', 'Output directory (defaults to input directory)')
   .option('-a, --all', 'Process all schema files in the input directory')
-  .action(async (options) => {
-    await checkRateLimit();
-    
+  .action((options) => {
     if (!options.input) {
       console.error('Error: --input <path> is required');
       process.exit(1);
     }
-    
+
     const inputPath = path.resolve(process.cwd(), options.input);
     const outDir = options.out ? path.resolve(process.cwd(), options.out) : undefined;
 
@@ -61,15 +58,21 @@ program
       process.exit(1);
     }
 
-    const stat = fs.statSync(inputPath);
-    if (options.all || stat.isDirectory()) {
-      if (!stat.isDirectory()) {
-        console.error(`Error: --input must be a directory when using --all`);
-        process.exit(1);
+    try {
+      const stat = fs.statSync(inputPath);
+      if (options.all || stat.isDirectory()) {
+        if (!stat.isDirectory()) {
+          console.error(`Error: --input must be a directory when using --all`);
+          process.exit(1);
+        }
+        processDirectory(inputPath, outDir);
+      } else {
+        processSchemaFile(inputPath, outDir);
       }
-      processDirectory(inputPath, outDir);
-    } else {
-      processSchemaFile(inputPath, outDir);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`Error generating code: ${message}`);
+      process.exit(1);
     }
   });
 
@@ -78,16 +81,14 @@ program
   .description('Watch for schema file changes and regenerate automatically')
   .option('-i, --input <path>', 'Input directory to watch')
   .option('-o, --out <path>', 'Output directory (defaults to input directory)')
-  .action(async (options) => {
-    await checkRateLimit();
-    
+  .action((options) => {
     if (!options.input) {
       console.error('Error: --input <path> is required');
       process.exit(1);
     }
     const inputPath = path.resolve(process.cwd(), options.input);
     const outDir = options.out ? path.resolve(process.cwd(), options.out) : undefined;
-    
+
     if (!fs.existsSync(inputPath) || !fs.statSync(inputPath).isDirectory()) {
       console.error(`Error: --input must be a valid directory for watching`);
       process.exit(1);
