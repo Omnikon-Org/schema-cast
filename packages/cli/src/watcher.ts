@@ -1,8 +1,7 @@
 import chokidar from 'chokidar';
-import { processSchemaFile, processDirectory } from './orchestrator';
-import * as fs from 'fs';
+import { GeneratorTarget, processSchemaFile } from './orchestrator';
 
-export function watchSchemas(input: string, outDir?: string) {
+export function watchSchemas(input: string, outDir?: string, targets?: GeneratorTarget[]) {
   console.log(`Watching for schema changes in: ${input}`);
   
   const watcher = chokidar.watch(input, {
@@ -14,13 +13,13 @@ export function watchSchemas(input: string, outDir?: string) {
     .on('add', path => {
       if (isSchemaFile(path)) {
         console.log(`File added: ${path}`);
-        tryProcess(path, outDir);
+        tryProcess(path, outDir, targets);
       }
     })
     .on('change', path => {
       if (isSchemaFile(path)) {
         console.log(`File changed: ${path}`);
-        tryProcess(path, outDir);
+        tryProcess(path, outDir, targets);
       }
     })
     .on('unlink', path => {
@@ -36,9 +35,9 @@ function isSchemaFile(path: string): boolean {
   return path.endsWith('.schema.json') || path.endsWith('.schema.yaml') || path.endsWith('.schema.yml');
 }
 
-function tryProcess(path: string, outDir?: string) {
+function tryProcess(path: string, outDir?: string, targets?: GeneratorTarget[]) {
   try {
-    processSchemaFile(path, outDir);
+    processSchemaFile(path, outDir, targets);
   } catch (error: any) {
     console.error(`Error processing ${path}:`, error.message);
   }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
-import { processSchemaFile, processDirectory } from './orchestrator';
+import { parseTargetsOption, processSchemaFile, processDirectory } from './orchestrator';
 import { watchSchemas } from './watcher';
 import { loginCommand } from './commands/login';
 import { syncCommand } from './commands/sync';
@@ -44,6 +44,7 @@ program
   .option('-i, --input <path>', 'Input schema file or directory')
   .option('-o, --out <path>', 'Output directory (defaults to input directory)')
   .option('-a, --all', 'Process all schema files in the input directory')
+  .option('-t, --targets <targets>', 'Comma-separated targets (ts, zod, mongoose, postgres)')
   .action((options) => {
     if (!options.input) {
       console.error('Error: --input <path> is required');
@@ -59,15 +60,16 @@ program
     }
 
     try {
+      const targets = parseTargetsOption(options.targets);
       const stat = fs.statSync(inputPath);
       if (options.all || stat.isDirectory()) {
         if (!stat.isDirectory()) {
           console.error(`Error: --input must be a directory when using --all`);
           process.exit(1);
         }
-        processDirectory(inputPath, outDir);
+        processDirectory(inputPath, outDir, targets);
       } else {
-        processSchemaFile(inputPath, outDir);
+        processSchemaFile(inputPath, outDir, targets);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -81,6 +83,7 @@ program
   .description('Watch for schema file changes and regenerate automatically')
   .option('-i, --input <path>', 'Input directory to watch')
   .option('-o, --out <path>', 'Output directory (defaults to input directory)')
+  .option('-t, --targets <targets>', 'Comma-separated targets (ts, zod, mongoose, postgres)')
   .action((options) => {
     if (!options.input) {
       console.error('Error: --input <path> is required');
@@ -94,7 +97,14 @@ program
       process.exit(1);
     }
 
-    watchSchemas(inputPath, outDir);
+    try {
+      const targets = parseTargetsOption(options.targets);
+      watchSchemas(inputPath, outDir, targets);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`Error starting watch: ${message}`);
+      process.exit(1);
+    }
   });
 
 program.parse(process.argv);
