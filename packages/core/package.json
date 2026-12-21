@@ -1,5 +1,5 @@
 {
-  "name": "@schema-cast/core",
+  "name": "schema-cast-core",
   "version": "2.0.0",
   "description": "Schema generation logic for schema-cast",
   "main": "dist/index.js",

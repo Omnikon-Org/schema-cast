@@ -1,5 +1,5 @@
 {
-  "name": "@schema-cast/cli",
+  "name": "schema-cast",
   "version": "2.0.0",
   "description": "CLI for schema-cast",
   "type": "commonjs",
@@ -21,7 +21,9 @@
   },
   "scripts": {
     "build": "tsup",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepack": "cp ../../README.md .",
+    "postpack": "rm -f README.md"
   },
   "author": "",
   "license": "MIT",
@@ -29,7 +31,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@schema-cast/core": "^2.0.0",
+    "schema-cast-core": "^2.0.0",
     "chokidar": "^3.0.0",
     "commander": "^11.0.0"
   },

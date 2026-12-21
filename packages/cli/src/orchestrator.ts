@@ -11,7 +11,7 @@ import {
   RawJsonSchema,
   SchemaDefinition,
   SchemaGraph,
-} from '@schema-cast/core';
+} from 'schema-cast-core';
 
 export type GeneratorTarget = 'ts' | 'zod' | 'mongoose' | 'postgres';
 

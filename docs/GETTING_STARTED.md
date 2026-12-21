@@ -17,8 +17,8 @@ npm run build
 ```
 
 This builds:
-- `@schema-cast/core` (`packages/core/dist/`)
-- `@schema-cast/cli` (`packages/cli/dist/`)
+- `schema-cast-core` (`packages/core/dist/`)
+- `schema-cast` (`packages/cli/dist/`)
 
 ## 3. Run Tests & Type Checks
 
@@ -57,7 +57,7 @@ To generate only Mongoose and PostgreSQL:
 node packages/cli/dist/cli.js generate -i example.schema.json -o ./generated --targets mongoose,postgres
 ```
 
-## 5. Programmatic Usage (`@schema-cast/core`)
+## 5. Programmatic Usage (`schema-cast-core`)
 
 You can also invoke the compiler and generators directly in Node.js (both CommonJS and ESM are supported):
 
@@ -68,7 +68,7 @@ import {
   generateZod,
   generateMongoose,
   generatePostgres,
-} from '@schema-cast/core';
+} from 'schema-cast-core';
 
 const graph = compileSchemaFile('./schemas/post.schema.json');
 

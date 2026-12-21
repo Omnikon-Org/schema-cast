@@ -51,9 +51,9 @@ When one layer changes, the others drift out of sync. Schema Cast compiles a sin
 ### From npm (when published)
 
 ```bash
-npm install -D @schema-cast/cli
+npm install -D schema-cast
 # or run directly
-npx @schema-cast/cli --help
+npx schema-cast --help
 ```
 
 ### From Source (Monorepo)

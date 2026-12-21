@@ -27,10 +27,10 @@ describe('Package & CLI Integration Tests', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('resolves @schema-cast/core in both CJS and ESM', async () => {
+  it('resolves schema-cast-core in both CJS and ESM', async () => {
     const cjsOut = execFileSync(
       process.execPath,
-      ['-e', "const core = require('@schema-cast/core'); console.log(Object.keys(core).sort().join(','));"],
+      ['-e', "const core = require('schema-cast-core'); console.log(Object.keys(core).sort().join(','));"],
       { encoding: 'utf-8' }
     ).trim();
     expect(cjsOut).toContain('generateTypeScript');
@@ -41,7 +41,7 @@ describe('Package & CLI Integration Tests', () => {
       [
         '--input-type=module',
         '-e',
-        "import * as core from '@schema-cast/core'; console.log(Object.keys(core).sort().join(','));",
+        "import * as core from 'schema-cast-core'; console.log(Object.keys(core).sort().join(','));",
       ],
       { encoding: 'utf-8' }
     ).trim();
