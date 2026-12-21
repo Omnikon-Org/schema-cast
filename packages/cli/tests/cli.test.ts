@@ -162,7 +162,7 @@ describe('Package & CLI Integration Tests', () => {
     expect(stdout).not.toContain('not logged in');
     expect(fs.existsSync(path.join(outDir, 'example.types.ts'))).toBe(true);
     expect(fs.existsSync(path.join(outDir, 'example.zod.ts'))).toBe(true);
-    expect(fs.existsSync(path.join(outDir, 'example.model.ts'))).toBe(false);
+    expect(fs.existsSync(path.join(outDir, 'example.model.ts'))).toBe(true);
     expect(fs.existsSync(path.join(outDir, 'example.sql'))).toBe(false);
 
     const tsCode = fs.readFileSync(path.join(outDir, 'example.types.ts'), 'utf-8');
@@ -272,7 +272,7 @@ describe('Package & CLI Integration Tests', () => {
     try {
       execFileSync(
         process.execPath,
-        [CLI_BIN, 'generate', '-i', path.join(REPO_ROOT, 'example.schema.json'), '-t', 'mongoose'],
+        [CLI_BIN, 'generate', '-i', path.join(REPO_ROOT, 'example.schema.json'), '-t', 'postgres'],
         { encoding: 'utf-8', stdio: 'pipe' }
       );
     } catch (err: any) {
@@ -280,6 +280,6 @@ describe('Package & CLI Integration Tests', () => {
       targetStderr = err.stderr?.toString() || '';
     }
     expect(targetExit).toBe(1);
-    expect(targetStderr).toContain('Mongoose and PostgreSQL generators currently only support legacy');
+    expect(targetStderr).toContain('PostgreSQL generator currently only supports legacy');
   });
 });
