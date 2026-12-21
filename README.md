@@ -221,6 +221,22 @@ schema-cast watch -i ./schemas -o ./generated --targets ts,zod,postgres
 
 ---
 
+## GitHub Actions Integration
+
+Schema Cast provides an official composite GitHub Action at [`.github/actions/schema-cast`](.github/actions/schema-cast/README.md) to generate TypeScript, Zod, Mongoose, and PostgreSQL outputs in CI:
+
+```yaml
+- uses: Omnikon-Org/schema-cast/.github/actions/schema-cast@main
+  with:
+    schema-path: ./schemas
+    output-path: ./generated
+    targets: all
+```
+
+See [`.github/actions/schema-cast/README.md`](.github/actions/schema-cast/README.md) and [`examples/github-actions/`](examples/github-actions/) for full inputs, outputs, and workflow examples.
+
+---
+
 ## Documentation
 
 - [Getting Started & Monorepo Onboarding](docs/GETTING_STARTED.md)
