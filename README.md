@@ -2,39 +2,76 @@
 
 # schema-cast
 
-**A JSON Schema-first framework for validation, persistence, SDK generation, and migrations.**
+**Compile standard JSON Schema (Draft 2020-12) into TypeScript interfaces, Zod validators, Mongoose schemas, and PostgreSQL DDL.**
 
-[![npm version](https://img.shields.io/npm/v/schema-cast?color=red&style=flat-square)](https://www.npmjs.com/package/schema-cast)
-[![License: MIT](https://img.shields.io/badge/License-MIT-red.svg?style=flat-square)](https://opensource.org/licenses/MIT)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](https://opensource.org/licenses/MIT)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue?style=flat-square)](https://www.typescriptlang.org/)
+[![Node](https://img.shields.io/badge/Node.js-20%2B-green?style=flat-square)](https://nodejs.org/)
 
-**Built by [Omnikon](https://github.com/Omnikon-Org) — Developer tools for the next generation.**
+Built by [Omnikon](https://github.com/Omnikon-Org).
 
 </div>
 
 ---
 
-## The Philosophy
+## What Is Schema Cast?
 
-Schema Cast is **NOT** a replacement for JSON Schema. It is a powerful framework that **extends** JSON Schema.
+Schema Cast is an offline-first schema compiler and CLI that treats **JSON Schema Draft 2020-12** as a single source of truth. By placing persistence and ORM hints inside the standard-compatible `x-schema-cast` extension object, you can generate synchronized backend and frontend artifacts without inventing or learning a proprietary schema DSL.
 
-By strictly adhering to the JSON Schema standard, you define your data models once. Schema Cast enriches these standard models with persistence logic, ORM bindings, and API definitions using the custom `x-schema-cast` namespace.
+## The Problem It Solves
 
-The `x-schema-cast` namespace follows the JSON Schema extension model: standard validators like AJV and Hyperjump safely ignore this key, while Schema Cast uses it to drive persistence, code generation, and migrations.
+Full-stack TypeScript projects frequently duplicate data models across:
+- TypeScript interfaces (`*.types.ts`)
+- Runtime request validators (`*.zod.ts`)
+- Document database models (`*.model.ts`)
+- Relational SQL DDL (`*.sql`)
 
-Because we use standard JSON Schema, your schemas remain 100% compatible with existing ecosystem tooling:
-- **AJV / Hyperjump** for runtime validation
-- **OpenAPI** for API specifications
-- **VS Code** for free autocomplete and linting via `$schema`
-- **Spectral** for linting
+When one layer changes, the others drift out of sync. Schema Cast compiles a single `.schema.json` (or `.schema.yaml`) file into a normalized **SchemaGraph** Intermediate Representation (IR) and emits all four targets deterministically.
+
+## Why Use Schema Cast?
+
+- **Standard JSON Schema Draft 2020-12:** Validated with AJV against the official meta-schema; works with VS Code autocomplete, Spectral, and OpenAPI tooling.
+- **No Lock-In (`x-schema-cast`):** Persistence metadata (`primaryKey`, `unique`, `tableName`, `timestamps`, `softDelete`, `indexes`, `relationship`, `cascadeDelete`, `dbType`) lives inside `x-schema-cast`, which standard validators safely ignore.
+- **Local-First & Offline:** `schema-cast generate` and `schema-cast watch` run completely offline with zero network calls or account requirements.
+- **Safe Code & SQL Generation:** Escapes identifiers, quotes reserved TypeScript/PostgreSQL keywords, validates custom `dbType` values, and preserves primary-key semantics without inventing defaults.
+
+## Supported Generators
+
+| Target | CLI Flag | Output File | Description |
+|---|---|---|---|
+| **TypeScript** | `ts` | `<name>.types.ts` | Interfaces, type aliases, JSDoc metadata, `$ref` types |
+| **Zod** | `zod` | `<name>.zod.ts` | Runtime `z.object(...)` validators, constraints, formats, `z.lazy` cycles |
+| **Mongoose** | `mongoose` | `<name>.model.ts` | Mongoose `Schema` definitions, `ObjectId` refs, indexes, timestamps |
+| **PostgreSQL** | `postgres` | `<name>.sql` | `CREATE TABLE`, `PRIMARY KEY`, `FOREIGN KEY`, `CHECK`, `CREATE INDEX` |
 
 ---
 
-## Quick Start
+## Installation
 
-### 1. Define Your Schema
+### From npm (when published)
 
-Create a `user.schema.json` file using standard JSON Schema. Add ORM and relationship metadata under the `x-schema-cast` keyword:
+```bash
+npm install -D @schema-cast/cli
+# or run directly
+npx @schema-cast/cli --help
+```
+
+### From Source (Monorepo)
+
+Requires **Node.js 20+** and **npm**:
+
+```bash
+git clone https://github.com/Omnikon-Org/schema-cast.git
+cd schema-cast
+npm install
+npm run build
+```
+
+---
+
+## Quick Start (< 5 Minutes)
+
+### 1. Define a Schema (`example.schema.json`)
 
 ```json
 {
@@ -57,119 +94,158 @@ Create a `user.schema.json` file using standard JSON Schema. Add ORM and relatio
       "format": "email",
       "x-schema-cast": { "unique": true }
     },
+    "age": {
+      "type": "number"
+    },
     "role": {
       "type": "string",
       "enum": ["admin", "user", "guest"],
       "default": "user"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "profile": {
+      "type": "object",
+      "properties": {
+        "bio": { "type": "string" },
+        "avatar": { "type": "string" }
+      }
     }
   },
-  "required": ["id", "email"],
+  "required": ["id", "email", "createdAt"],
   "additionalProperties": false
 }
 ```
 
-### 2. Generate Your Code
+### 2. Generate Code
 
-Schema Cast is designed to generate everything you need across your stack. Here's what's available today versus what's on the way:
+```bash
+node packages/cli/dist/cli.js generate -i example.schema.json -o ./generated
+```
 
-**Available now**
+This writes four files into `./generated/`:
+- `example.types.ts`
+- `example.zod.ts`
+- `example.model.ts`
+- `example.sql`
 
-| Output | Use Case |
-|--------|----------|
-| **Zod / AJV Wrappers** | Request and form validation |
-| **Mongoose / Prisma / TypeORM** | Database models and ORM configurations |
-| **PostgreSQL DDL** | Table and column generation from your schema |
+### 3. Inspect the Generated Outputs
 
-**Planned (see [Roadmap](#roadmap))**
-
-| Output | Use Case | Target |
-|--------|----------|--------|
-| **OpenAPI v3** | Full API specifications | Q3 2026 |
-| **Automated migration diffing** | Schema-snapshot-based `ALTER` plans | Q4 2026 |
-| **TypeScript / Rust / Go / Python SDKs** | Typed clients with built-in networking | Q1 2027 |
-
-All outputs stay in sync automatically as your schemas change.
-
----
-
-## How it Works
-
-Schema Cast is designed as a modular compiler that works in 4 layers:
-
-1. **Standard JSON Schema:** You write standard JSON Schema with `$ref` pointers.
-2. **Extension Metadata:** You add `x-schema-cast` to properties to define relationships, primary keys, and indexes.
-3. **Compiler Engine:** Schema Cast resolves `$ref` graphs natively, validates the JSON Schema, and extracts the metadata into a unified Internal Representation (IR).
-4. **Generators:** The IR is passed to language-specific plugins to generate code.
-
-### Relationships using `$ref`
-
-We don't invent new syntax for relationships. We use standard `$ref` pointers enriched with metadata.
-
-```json
-{
-  "properties": {
-    "author": {
-      "$ref": "./user.schema.json",
-      "x-schema-cast": {
-        "relationship": "many-to-one",
-        "cascadeDelete": true
-      }
-    }
-  }
+**`example.types.ts`:**
+```ts
+/** @x-schema-cast tableName=users, timestamps */
+export interface User {
+  /** @x-schema-cast primaryKey */
+  id: string;
+  /** @x-schema-cast unique */
+  email: string;
+  age?: number;
+  /** @default "user" */
+  role?: "admin" | "user" | "guest";
+  createdAt: string;
+  profile?: {
+    bio?: string;
+    avatar?: string;
+  };
 }
+```
+
+**`example.zod.ts`:**
+```ts
+import { z } from 'zod';
+
+export const UserSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string().email(),
+  age: z.number().optional(),
+  role: z.enum(["admin", "user", "guest"]).default("user"),
+  createdAt: z.string().datetime(),
+  profile: z.object({
+    bio: z.string().optional(),
+    avatar: z.string().optional(),
+  }).optional(),
+}).strict();
+```
+
+**`example.model.ts`:**
+```ts
+import { Schema } from 'mongoose';
+
+export const UserSchema = new Schema({
+  // primaryKey | format: uuid
+  id: { type: String, required: true, unique: true },
+  // format: email
+  email: { type: String, required: true, unique: true },
+  age: { type: Number },
+  role: { type: String, default: 'user', enum: ['admin', 'user', 'guest'] },
+  createdAt: { type: Date, required: true },
+  profile: {
+    bio: { type: String },
+    avatar: { type: String },
+  },
+}, { collection: 'users', timestamps: true, strict: true });
+```
+
+**`example.sql`:**
+```sql
+CREATE TABLE users (
+  id UUID PRIMARY KEY,
+  email VARCHAR NOT NULL UNIQUE,
+  age DOUBLE PRECISION,
+  role VARCHAR CHECK (role IN ('admin', 'user', 'guest')) DEFAULT 'user',
+  created_at TIMESTAMPTZ NOT NULL,
+  profile JSONB,
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
 ```
 
 ---
 
-## The Extension Specification (`x-schema-cast`)
+## CLI Usage Examples
 
-All Schema Cast specific logic lives strictly inside the `x-schema-cast` object. It can be applied at the root schema level or the property level.
+```bash
+# Generate all 4 targets for a single file
+schema-cast generate -i schemas/post.schema.json -o ./generated
 
-### Root Schema Options
+# Generate only TypeScript and Zod
+schema-cast generate -i example.schema.json -o ./generated --targets ts,zod
 
-| Option | Type | Description |
-|--------|------|-------------|
-| `model` | `string` | The explicit model name (defaults to schema title). |
-| `tableName` | `string` | Database table or collection name. |
-| `timestamps` | `boolean` | Automatically add `createdAt` and `updatedAt`. |
-| `softDelete` | `boolean` | Enable soft deletes (`deletedAt`). |
-| `indexes` | `object[]` | Define compound indexes across multiple properties. |
+# Generate all *.schema.json / *.schema.yaml files in a directory
+schema-cast generate -i ./schemas -o ./generated --all
 
-### Property Options
-
-| Option | Type | Description |
-|--------|------|-------------|
-| `primaryKey` | `boolean` | Mark as the primary key. |
-| `unique` | `boolean` | Enforce unique constraint. |
-| `dbType` | `string` | Override the database column type (e.g., `VARCHAR(255)`). |
-| `relationship` | `string` | `one-to-one`, `one-to-many`, `many-to-one`, `many-to-many`. |
-| `cascadeDelete`| `boolean` | Delete child records when parent is deleted. |
+# Watch a directory for schema changes
+schema-cast watch -i ./schemas -o ./generated --targets ts,zod,postgres
+```
 
 ---
 
-## Migrations
+## Documentation
 
-Schema Cast's migration engine is under active development, targeted for **Q4 2026** (see [Roadmap](#roadmap)). Once shipped, it's designed to work like this, without requiring you to write manual SQL:
-
-1. Schema Cast saves a snapshot of your schema graph.
-2. When you modify your JSON schemas, `schema-cast migrate` diffs the new schemas against the snapshot.
-3. It generates an explicit SQL migration plan (e.g., `ALTER TABLE users ADD COLUMN age INT`).
-
-Today, Schema Cast can already generate PostgreSQL DDL directly from a schema; the diff-based migration planner on top of that is what's still in progress.
-
----
-
-## Why this design?
-
-Inventing a new schema language requires reinventing formatters, validators, and editor integrations.
-
-By building natively on **JSON Schema**, Schema Cast gives you:
-- **Zero Learning Curve:** If you know JSON Schema, you know Schema Cast.
-- **Maximum Interoperability:** Use your schemas with any tool that accepts standard JSON Schema.
-- **Zero Vendor Lock-In:** Your data definitions are standard; the framework just adds automation.
+- [Getting Started & Monorepo Onboarding](docs/GETTING_STARTED.md)
+- [CLI Reference](docs/CLI.md)
+- [Supported JSON Schema & `$ref` Guide](docs/SUPPORTED_JSON_SCHEMA.md)
+- [Generators & `x-schema-cast` Reference](docs/GENERATORS.md)
+- [Practical Examples](docs/EXAMPLES.md)
+- [Current Limitations](docs/LIMITATIONS.md)
+- [Graph IR Design](docs/GRAPH_IR.md)
 
 ---
 
+## Current Limitations
+
+- **JSON Schema composition keywords:** `allOf`, `oneOf`, `anyOf`, `not`, `if`/`then`/`else`, `patternProperties`, and array-union `type: [...]` are explicitly rejected with `UnsupportedKeywordError`.
+- **Remote `$ref`s:** HTTP/HTTPS `$ref` URLs are not fetched; only local JSON pointers (`#/$defs/...`, `#/definitions/...`) and relative file `$ref`s (`./user.schema.json`) are supported.
+- **Unimplemented targets:** Prisma, TypeORM, OpenAPI, and diff-based SQL migrations (`ALTER TABLE`) are not implemented.
+
+See [docs/LIMITATIONS.md](docs/LIMITATIONS.md) for the complete list.
+
+---
+
+## Contributing
+
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, testing, and PR guidelines.
 
 ## License
 
