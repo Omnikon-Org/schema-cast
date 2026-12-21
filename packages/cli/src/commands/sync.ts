@@ -1,7 +1,6 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import fetch from 'node-fetch';
 
 const CONFIG_DIR = path.join(os.homedir(), '.schema-cast');
 const TOKEN_FILE = path.join(CONFIG_DIR, 'token');
