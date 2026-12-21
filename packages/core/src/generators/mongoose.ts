@@ -55,9 +55,58 @@ export function generateMongoose(input: SchemaGraph | SchemaDefinition): string 
     lines.push(renderProperty(prop, '  ', graph));
   }
 
-  lines.push('});');
+  if (graph.root.metadata?.softDelete && !('deletedAt' in graph.root.properties)) {
+    lines.push('  deletedAt: { type: Date, default: null },');
+  }
+
+  const schemaOptions = buildSchemaOptions(graph);
+  if (schemaOptions.length > 0) {
+    lines.push(`}, { ${schemaOptions.join(', ')} });`);
+  } else {
+    lines.push('});');
+  }
+
+  if (graph.root.metadata?.indexes && graph.root.metadata.indexes.length > 0) {
+    lines.push('');
+    for (const idx of graph.root.metadata.indexes) {
+      const fieldsObj = idx.fields.map((f) => `${formatPropertyKey(f)}: 1`).join(', ');
+      const idxOpts: string[] = [];
+      if (idx.unique) idxOpts.push('unique: true');
+      if (idx.name) idxOpts.push(`name: ${toSingleQuotedJsString(idx.name)}`);
+      if (idxOpts.length > 0) {
+        lines.push(`${schemaVar}.index({ ${fieldsObj} }, { ${idxOpts.join(', ')} });`);
+      } else {
+        lines.push(`${schemaVar}.index({ ${fieldsObj} });`);
+      }
+    }
+  }
+
   lines.push('');
   return lines.join('\n');
+}
+
+function buildSchemaOptions(graph: SchemaGraph): string[] {
+  const opts: string[] = [];
+  if (graph.root.metadata?.tableName) {
+    opts.push(`collection: ${toSingleQuotedJsString(graph.root.metadata.tableName)}`);
+  }
+  if (graph.root.metadata?.timestamps) {
+    opts.push('timestamps: true');
+  }
+  if (graph.root.additionalProperties === false) {
+    opts.push('strict: true');
+  }
+  return opts;
+}
+
+function resolveRelationTargetModel(node: TypeNode, graph: SchemaGraph): string | undefined {
+  if (node.kind === 'ref') {
+    const def = graph.definitions[node.target];
+    if (def) {
+      return sanitizeTypeName(def.metadata?.model || def.name);
+    }
+  }
+  return undefined;
 }
 
 function renderProperty(prop: PropertyNode, indent: string, graph: SchemaGraph): string {
@@ -65,6 +114,46 @@ function renderProperty(prop: PropertyNode, indent: string, graph: SchemaGraph):
   const comments: string[] = [];
   if (prop.description) comments.push(prop.description);
   if (prop.metadata?.primaryKey) comments.push('primaryKey');
+  if (prop.metadata?.dbType) comments.push(`dbType: ${prop.metadata.dbType}`);
+  if (prop.metadata?.ownership) comments.push('ownership: true');
+  if (prop.metadata?.cascadeDelete) {
+    comments.push('cascadeDelete: true (handle via Mongoose middleware or application service)');
+  }
+
+  const rel = prop.metadata?.relationship;
+  if (rel) {
+    if ((rel === 'many-to-one' || rel === 'one-to-one') && prop.type.kind === 'ref') {
+      const targetModel = resolveRelationTargetModel(prop.type, graph);
+      if (targetModel) {
+        comments.push(`relationship: ${rel}`);
+        const commentPrefix = comments.length > 0 ? `${indent}// ${comments.join(' | ')}\n` : '';
+        const opts: string[] = [
+          'type: Schema.Types.ObjectId',
+          `ref: ${toSingleQuotedJsString(targetModel)}`,
+        ];
+        if (prop.required) opts.push('required: true');
+        if (prop.metadata?.unique) opts.push('unique: true');
+        return `${commentPrefix}${indent}${key}: { ${opts.join(', ')} },`;
+      }
+    } else if (
+      (rel === 'one-to-many' || rel === 'many-to-many') &&
+      prop.type.kind === 'array' &&
+      prop.type.items.kind === 'ref'
+    ) {
+      const targetModel = resolveRelationTargetModel(prop.type.items, graph);
+      if (targetModel) {
+        comments.push(`relationship: ${rel}`);
+        const commentPrefix = comments.length > 0 ? `${indent}// ${comments.join(' | ')}\n` : '';
+        const opts: string[] = [
+          `type: [{ type: Schema.Types.ObjectId, ref: ${toSingleQuotedJsString(targetModel)} }]`,
+        ];
+        if (prop.required) opts.push('required: true');
+        return `${commentPrefix}${indent}${key}: { ${opts.join(', ')} },`;
+      }
+    }
+    comments.push(`relationship: ${rel} (no $ref target model)`);
+  }
+
   const commentPrefix = comments.length > 0 ? `${indent}// ${comments.join(' | ')}\n` : '';
 
   const typeNode = resolveEmbeddedRef(prop.type, graph);
@@ -158,7 +247,9 @@ function buildScalarOptions(
 ): string[] {
   const opts: string[] = [];
 
-  if (node.kind === 'primitive') {
+  if (prop.metadata?.dbType?.toLowerCase() === 'objectid') {
+    opts.push('type: Schema.Types.ObjectId');
+  } else if (node.kind === 'primitive') {
     opts.push(`type: ${getPrimitiveMongooseType(node)}`);
   } else if (node.kind === 'enum') {
     opts.push(`type: ${getEnumMongooseType(node.values)}`);
