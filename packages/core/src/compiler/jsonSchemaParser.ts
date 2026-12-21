@@ -18,6 +18,7 @@ import {
 } from '../ir';
 import { FieldDefinition, SchemaDefinition } from '../types';
 import { SchemaValidationError, UnsupportedKeywordError } from './errors';
+import { extractPropertyMetadata, extractRootMetadata } from './metadata';
 import {
   LoadedDocument,
   RefResolutionContext,
@@ -126,7 +127,10 @@ export function compileJsonSchema(
     );
   }
 
+  const rootMetadata = extractRootMetadata(schema['x-schema-cast'], '#');
+
   const modelName =
+    rootMetadata?.model ||
     (typeof schema.title === 'string' && schema.title.trim()) ||
     options.fallbackName ||
     'UnnamedModel';
@@ -139,6 +143,7 @@ export function compileJsonSchema(
     properties: rootType.properties,
     required: rootType.required,
     additionalProperties: rootType.additionalProperties,
+    ...(rootMetadata ? { metadata: rootMetadata } : {}),
   };
 
   return {
@@ -306,6 +311,7 @@ function parseObjectNode(
         );
       }
       const propType = parseSchemaNode(propSchema, propPointer, doc, ctx);
+      const propMetadata = extractPropertyMetadata(propSchema['x-schema-cast'], propPointer);
       const propNode: PropertyNode = {
         name: propName,
         required: requiredSet.has(propName),
@@ -314,6 +320,7 @@ function parseObjectNode(
           ? { description: propSchema.description }
           : {}),
         ...('default' in propSchema ? { default: propSchema.default } : {}),
+        ...(propMetadata ? { metadata: propMetadata } : {}),
       };
       properties[propName] = propNode;
     }

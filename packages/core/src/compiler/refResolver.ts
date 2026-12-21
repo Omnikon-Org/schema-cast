@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import * as yaml from 'js-yaml';
 import { DefinitionNode, ReferenceTypeNode, TypeNode } from '../ir';
 import { RefResolutionError } from './errors';
+import { extractRootMetadata } from './metadata';
 
 export type RawJsonSchema = Record<string, unknown>;
 
@@ -225,6 +226,8 @@ export function resolveRefNode(
     const targetSchema = resolveJsonPointer(targetDoc.schema, pointerPart, refString, callSitePath);
     const defName = deriveDefinitionName(pointerPart, targetSchema, targetDoc);
 
+    const defMetadata = extractRootMetadata(targetSchema['x-schema-cast'], pointerPart);
+
     // Pre-register definition placeholder before recursing so cycles can mark it circular.
     const defNode: DefinitionNode = {
       key: canonicalKey,
@@ -232,6 +235,7 @@ export function resolveRefNode(
       pointer: pointerPart,
       type: { kind: 'primitive', primitive: 'null' },
       circular: false,
+      ...(defMetadata ? { metadata: defMetadata } : {}),
     };
     ctx.definitions[canonicalKey] = defNode;
 
