@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/product.schema.json",
+  "title": "Product",
+  "type": "object",
+  "x-schema-cast": {
+    "tableName": "products",
+    "timestamps": true,
+    "indexes": [
+      { "fields": ["sku"], "unique": true }
+    ]
+  },
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "x-schema-cast": { "primaryKey": true }
+    },
+    "sku": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 64
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "priceCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "inStock": {
+      "type": "boolean",
+      "default": true
+    },
+    "categoryId": {
+      "$ref": "./category.schema.json",
+      "x-schema-cast": {
+        "relationship": "many-to-one"
+      }
+    },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  },
+  "required": ["id", "sku", "title", "priceCents", "categoryId"],
+  "additionalProperties": false
+}

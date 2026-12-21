@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/category.schema.json",
+  "title": "Category",
+  "type": "object",
+  "x-schema-cast": {
+    "tableName": "categories",
+    "timestamps": true
+  },
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "x-schema-cast": { "primaryKey": true }
+    },
+    "slug": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 80,
+      "pattern": "^[a-z0-9-]+$",
+      "x-schema-cast": { "unique": true }
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 120
+    }
+  },
+  "required": ["id", "slug", "name"],
+  "additionalProperties": false
+}

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/blog/comment.schema.json",
+  "title": "Comment",
+  "type": "object",
+  "x-schema-cast": {
+    "tableName": "comments",
+    "timestamps": true
+  },
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "x-schema-cast": { "primaryKey": true }
+    },
+    "content": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "postId": {
+      "$ref": "./post.schema.json",
+      "x-schema-cast": {
+        "relationship": "many-to-one",
+        "cascadeDelete": true
+      }
+    },
+    "authorId": {
+      "$ref": "./user.schema.json",
+      "x-schema-cast": {
+        "relationship": "many-to-one",
+        "cascadeDelete": true
+      }
+    }
+  },
+  "required": ["id", "content", "postId", "authorId"],
+  "additionalProperties": false
+}

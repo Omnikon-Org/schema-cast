@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/blog/user.schema.json",
+  "title": "User",
+  "type": "object",
+  "x-schema-cast": {
+    "tableName": "users",
+    "timestamps": true
+  },
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "x-schema-cast": { "primaryKey": true }
+    },
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 40,
+      "x-schema-cast": { "unique": true }
+    },
+    "email": {
+      "type": "string",
+      "format": "email",
+      "x-schema-cast": { "unique": true }
+    }
+  },
+  "required": ["id", "username", "email"],
+  "additionalProperties": false
+}

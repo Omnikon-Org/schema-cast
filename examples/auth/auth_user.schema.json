@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/auth_user.schema.json",
+  "title": "AuthUser",
+  "description": "Authenticated user account",
+  "type": "object",
+  "x-schema-cast": {
+    "tableName": "auth_users",
+    "timestamps": true,
+    "softDelete": true,
+    "indexes": [
+      { "fields": ["email", "status"], "unique": true, "name": "idx_auth_users_email_status" }
+    ]
+  },
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "x-schema-cast": { "primaryKey": true }
+    },
+    "email": {
+      "type": "string",
+      "format": "email",
+      "maxLength": 255,
+      "x-schema-cast": { "unique": true }
+    },
+    "passwordHash": {
+      "type": "string",
+      "minLength": 60
+    },
+    "role": {
+      "type": "string",
+      "enum": ["admin", "member", "viewer"],
+      "default": "member"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["active", "suspended"],
+      "default": "active"
+    },
+    "emailVerified": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "required": ["id", "email", "passwordHash"],
+  "additionalProperties": false
+}
