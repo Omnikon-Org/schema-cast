@@ -146,7 +146,15 @@ function resolveRootPk(graph: SchemaGraph, rawTableName: string): ResolvedTarget
   };
 }
 
-export function generatePostgres(input: SchemaGraph | SchemaDefinition): string {
+export interface PostgresGeneratorOptions {
+  /** Explicitly opt in to emitting DEFAULT gen_random_uuid() on UUID primary keys. Defaults to false. */
+  generateUuidDefaults?: boolean;
+}
+
+export function generatePostgres(
+  input: SchemaGraph | SchemaDefinition,
+  options: PostgresGeneratorOptions = {}
+): string {
   const graph = isSchemaGraph(input) ? input : legacySchemaToGraph(input);
   const rawTableName = graph.root.metadata?.tableName || pluralize(toSnakeCase(graph.root.name));
   const tableIdent = quoteIdentifier(rawTableName);
@@ -211,23 +219,23 @@ export function generatePostgres(input: SchemaGraph | SchemaDefinition): string 
 
     const colName = toSnakeCase(prop.name);
     emittedCols.add(colName);
-    fieldLines.push(renderColumn(prop, '  ', graph));
+    fieldLines.push(renderColumn(prop, '  ', graph, options));
   }
 
   if (graph.root.metadata?.timestamps) {
     if (!emittedCols.has('created_at')) {
       emittedCols.add('created_at');
-      fieldLines.push('  created_at TIMESTAMP DEFAULT NOW()');
+      fieldLines.push('  created_at TIMESTAMPTZ DEFAULT NOW()');
     }
     if (!emittedCols.has('updated_at')) {
       emittedCols.add('updated_at');
-      fieldLines.push('  updated_at TIMESTAMP DEFAULT NOW()');
+      fieldLines.push('  updated_at TIMESTAMPTZ DEFAULT NOW()');
     }
   }
 
   if (graph.root.metadata?.softDelete && !emittedCols.has('deleted_at')) {
     emittedCols.add('deleted_at');
-    fieldLines.push('  deleted_at TIMESTAMP');
+    fieldLines.push('  deleted_at TIMESTAMPTZ');
   }
 
   const lines: string[] = [];
@@ -264,7 +272,12 @@ export function generatePostgres(input: SchemaGraph | SchemaDefinition): string 
   return lines.join('\n');
 }
 
-function renderColumn(prop: PropertyNode, indent: string, graph: SchemaGraph): string {
+function renderColumn(
+  prop: PropertyNode,
+  indent: string,
+  graph: SchemaGraph,
+  options: PostgresGeneratorOptions
+): string {
   const rawColName = toSnakeCase(prop.name);
   const colIdent = quoteIdentifier(rawColName);
   const rel = prop.metadata?.relationship;
@@ -306,13 +319,6 @@ function renderColumn(prop: PropertyNode, indent: string, graph: SchemaGraph): s
   const constraints: string[] = [];
   if (prop.metadata?.primaryKey) {
     constraints.push('PRIMARY KEY');
-    if (
-      resolvedType.kind === 'primitive' &&
-      resolvedType.primitive === 'string' &&
-      resolvedType.format === 'uuid'
-    ) {
-      constraints.push('DEFAULT gen_random_uuid()');
-    }
   }
   if (prop.required && !prop.metadata?.primaryKey) {
     constraints.push('NOT NULL');
@@ -329,8 +335,16 @@ function renderColumn(prop: PropertyNode, indent: string, graph: SchemaGraph): s
   }
 
   const defaultVal = prop.default !== undefined ? prop.default : resolvedType.default;
-  if (defaultVal !== undefined && !prop.metadata?.primaryKey) {
+  if (defaultVal !== undefined) {
     constraints.push(`DEFAULT ${formatSqlDefault(defaultVal, sqlType)}`);
+  } else if (
+    options.generateUuidDefaults &&
+    prop.metadata?.primaryKey &&
+    resolvedType.kind === 'primitive' &&
+    resolvedType.primitive === 'string' &&
+    resolvedType.format === 'uuid'
+  ) {
+    constraints.push('DEFAULT gen_random_uuid()');
   }
 
   const constraintStr = constraints.length > 0 ? ` ${constraints.join(' ')}` : '';
@@ -386,7 +400,7 @@ function primitiveToSqlType(node: PrimitiveTypeNode): string {
   switch (node.primitive) {
     case 'string':
       if (node.format === 'uuid') return 'UUID';
-      if (node.format === 'date-time') return 'TIMESTAMP';
+      if (node.format === 'date-time') return 'TIMESTAMPTZ';
       if (node.format === 'date') return 'DATE';
       if (node.maxLength !== undefined && Number.isInteger(node.maxLength) && node.maxLength > 0) {
         return `VARCHAR(${node.maxLength})`;

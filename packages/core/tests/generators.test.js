@@ -50,11 +50,12 @@ describe('Generators', () => {
     it('should generate valid Postgres SQL', () => {
         const output = generatePostgres(mockSchema);
         expect(output).toContain('CREATE TABLE users (');
-        expect(output).toContain('id UUID PRIMARY KEY DEFAULT gen_random_uuid()');
+        expect(output).toContain('id UUID PRIMARY KEY');
+        expect(output).not.toContain('gen_random_uuid()');
         expect(output).toContain('email VARCHAR NOT NULL UNIQUE');
         expect(output).toContain('age DOUBLE PRECISION');
         expect(output).toContain("role VARCHAR CHECK (role IN ('admin', 'user', 'guest')) DEFAULT 'user'");
-        expect(output).toContain('created_at TIMESTAMP NOT NULL');
+        expect(output).toContain('created_at TIMESTAMPTZ NOT NULL');
         expect(output).toContain('profile JSONB');
     });
 });

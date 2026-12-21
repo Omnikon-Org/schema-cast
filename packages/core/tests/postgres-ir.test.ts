@@ -52,23 +52,24 @@ describe('PostgreSQL Generator (Graph IR)', () => {
 
     const sql = generatePostgres(graph);
     expect(sql).toContain('CREATE TABLE accounts (');
-    expect(sql).toContain('id UUID PRIMARY KEY DEFAULT gen_random_uuid()');
+    expect(sql).toContain('id UUID PRIMARY KEY,');
+    expect(sql).not.toContain('gen_random_uuid()');
     expect(sql).toContain('email VARCHAR(255) NOT NULL UNIQUE');
     expect(sql).toContain('bio VARCHAR');
     expect(sql).toContain('age INTEGER DEFAULT 18');
     expect(sql).toContain('balance DOUBLE PRECISION DEFAULT 0.5');
     expect(sql).toContain('is_active BOOLEAN DEFAULT TRUE');
     expect(sql).toContain('born_on DATE');
-    expect(sql).toContain('last_seen_at TIMESTAMP');
+    expect(sql).toContain('last_seen_at TIMESTAMPTZ');
     expect(sql).toContain('nullable_note TEXT');
     expect(sql).toContain("role VARCHAR CHECK (role IN ('admin', 'user')) DEFAULT 'user'");
     expect(sql).toContain("kind VARCHAR NOT NULL CHECK (kind = 'account')");
     expect(sql).toContain('tags VARCHAR[]');
     expect(sql).toContain('settings JSONB');
     expect(sql).toContain('custom_col TEXT');
-    expect(sql).toContain('created_at TIMESTAMP DEFAULT NOW()');
-    expect(sql).toContain('updated_at TIMESTAMP DEFAULT NOW()');
-    expect(sql).toContain('deleted_at TIMESTAMP');
+    expect(sql).toContain('created_at TIMESTAMPTZ DEFAULT NOW()');
+    expect(sql).toContain('updated_at TIMESTAMPTZ DEFAULT NOW()');
+    expect(sql).toContain('deleted_at TIMESTAMPTZ');
     expect(sql).toContain('CREATE UNIQUE INDEX idx_accounts_email ON accounts (email);');
     expect(sql).toContain('CREATE INDEX idx_accounts_role_is_active ON accounts (role, is_active);');
     // Deduplicated index
@@ -80,7 +81,8 @@ describe('PostgreSQL Generator (Graph IR)', () => {
     const postSql = generatePostgres(postGraph);
 
     expect(postSql).toContain('CREATE TABLE posts (');
-    expect(postSql).toContain('id UUID PRIMARY KEY DEFAULT gen_random_uuid()');
+    expect(postSql).toContain('id UUID PRIMARY KEY,');
+    expect(postSql).not.toContain('gen_random_uuid()');
     expect(postSql).toContain('title VARCHAR(200) NOT NULL');
     expect(postSql).toContain('author_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE');
 
@@ -187,6 +189,42 @@ describe('PostgreSQL Generator (Graph IR)', () => {
     const sql = generatePostgres(legacy);
     expect(sql).toContain('CREATE TABLE user_profiles (');
     expect(sql).toContain('display_name VARCHAR NOT NULL');
+  });
+
+  it('does not invent UUID defaults on primary keys unless explicitly provided or opted in', () => {
+    const graph = compileJsonSchema({
+      title: 'Token',
+      type: 'object',
+      properties: {
+        id: { type: 'string', format: 'uuid', 'x-schema-cast': { primaryKey: true } },
+      },
+      required: ['id'],
+    });
+
+    const defaultSql = generatePostgres(graph);
+    expect(defaultSql).toContain('id UUID PRIMARY KEY');
+    expect(defaultSql).not.toContain('gen_random_uuid()');
+
+    const optInSql = generatePostgres(graph, { generateUuidDefaults: true });
+    expect(optInSql).toContain('id UUID PRIMARY KEY DEFAULT gen_random_uuid()');
+
+    const explicitDefaultGraph = compileJsonSchema({
+      title: 'FixedToken',
+      type: 'object',
+      properties: {
+        id: {
+          type: 'string',
+          format: 'uuid',
+          default: '00000000-0000-0000-0000-000000000000',
+          'x-schema-cast': { primaryKey: true },
+        },
+      },
+      required: ['id'],
+    });
+    const explicitSql = generatePostgres(explicitDefaultGraph);
+    expect(explicitSql).toContain(
+      "id UUID PRIMARY KEY DEFAULT '00000000-0000-0000-0000-000000000000'"
+    );
   });
 
   it('executes generated DDL against a real temporary PostgreSQL instance when initdb/pg_ctl are available', () => {

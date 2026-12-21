@@ -167,7 +167,8 @@ describe('Package & CLI Integration Tests', () => {
 
     const sqlCode = fs.readFileSync(path.join(outDir, 'example.sql'), 'utf-8');
     expect(sqlCode).toContain('CREATE TABLE users (');
-    expect(sqlCode).toContain('id UUID PRIMARY KEY DEFAULT gen_random_uuid()');
+    expect(sqlCode).toContain('id UUID PRIMARY KEY,');
+    expect(sqlCode).not.toContain('gen_random_uuid()');
 
     const tsCode = fs.readFileSync(path.join(outDir, 'example.types.ts'), 'utf-8');
     expect(tsCode).toContain('export interface User {');
