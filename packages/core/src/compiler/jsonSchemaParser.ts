@@ -18,6 +18,11 @@ import {
 } from '../ir';
 import { FieldDefinition, SchemaDefinition } from '../types';
 import { SchemaValidationError, UnsupportedKeywordError } from './errors';
+import {
+  LoadedDocument,
+  RefResolutionContext,
+  resolveRefNode,
+} from './refResolver';
 
 export type RawJsonSchema = Record<string, unknown>;
 
@@ -89,8 +94,29 @@ export function compileJsonSchema(
 
   checkUnsupportedKeywords(schema, '#');
 
+  const docId = options.baseDir
+    ? path.join(options.baseDir, `${options.fallbackName || 'root'}.schema.json`)
+    : '#root';
+
+  const rootDoc: LoadedDocument = {
+    schema,
+    baseDir: options.baseDir,
+    docId,
+  };
+
   const definitions: Record<string, DefinitionNode> = {};
-  const rootType = parseSchemaNode(schema, '#');
+  const ctx: RefResolutionContext = {
+    rootDoc,
+    definitions,
+    activeStack: new Set<string>(),
+    docCache: new Map<string, LoadedDocument>(),
+    parseNode: (node, ptr, doc, c) => parseSchemaNode(node, ptr, doc, c),
+  };
+  if (options.baseDir) {
+    ctx.docCache.set(docId, rootDoc);
+  }
+
+  const rootType = parseSchemaNode(schema, '#', rootDoc, ctx);
 
   if (rootType.kind !== 'object') {
     throw new SchemaValidationError(
@@ -124,13 +150,27 @@ export function compileJsonSchema(
 
 export function parseSchemaNode(
   node: RawJsonSchema,
-  pointer: string
+  pointer: string,
+  doc?: LoadedDocument,
+  ctx?: RefResolutionContext
 ): TypeNode {
   if (!isPlainObject(node)) {
     throw new SchemaValidationError('Schema node must be an object', [], pointer);
   }
 
   checkUnsupportedKeywords(node, pointer);
+
+  if (typeof node.$ref === 'string') {
+    const activeDoc: LoadedDocument = doc ?? { schema: node, docId: '#root' };
+    const activeCtx: RefResolutionContext = ctx ?? {
+      rootDoc: activeDoc,
+      definitions: {},
+      activeStack: new Set<string>(),
+      docCache: new Map<string, LoadedDocument>(),
+      parseNode: (n, ptr, d, c) => parseSchemaNode(n, ptr, d, c),
+    };
+    return resolveRefNode(node, node.$ref, pointer, activeDoc, activeCtx);
+  }
 
   const baseMeta: { title?: string; description?: string; default?: unknown } = {};
   if (typeof node.title === 'string') baseMeta.title = node.title;
@@ -203,11 +243,11 @@ export function parseSchemaNode(
   }
 
   if (inferredType === 'object') {
-    return parseObjectNode(node, pointer, baseMeta);
+    return parseObjectNode(node, pointer, baseMeta, doc, ctx);
   }
 
   if (inferredType === 'array') {
-    return parseArrayNode(node, pointer, baseMeta);
+    return parseArrayNode(node, pointer, baseMeta, doc, ctx);
   }
 
   if (PRIMITIVE_TYPES.has(inferredType as PrimitiveKind)) {
@@ -224,7 +264,9 @@ export function parseSchemaNode(
 function parseObjectNode(
   node: RawJsonSchema,
   pointer: string,
-  baseMeta: { title?: string; description?: string; default?: unknown }
+  baseMeta: { title?: string; description?: string; default?: unknown },
+  doc?: LoadedDocument,
+  ctx?: RefResolutionContext
 ): ObjectTypeNode {
   const requiredSet = new Set<string>();
   const requiredList: string[] = [];
@@ -263,7 +305,7 @@ function parseObjectNode(
           propPointer
         );
       }
-      const propType = parseSchemaNode(propSchema, propPointer);
+      const propType = parseSchemaNode(propSchema, propPointer, doc, ctx);
       const propNode: PropertyNode = {
         name: propName,
         required: requiredSet.has(propName),
@@ -284,7 +326,9 @@ function parseObjectNode(
     } else if (isPlainObject(node.additionalProperties)) {
       additionalProperties = parseSchemaNode(
         node.additionalProperties,
-        `${pointer}/additionalProperties`
+        `${pointer}/additionalProperties`,
+        doc,
+        ctx
       );
     } else {
       throw new SchemaValidationError(
@@ -307,7 +351,9 @@ function parseObjectNode(
 function parseArrayNode(
   node: RawJsonSchema,
   pointer: string,
-  baseMeta: { title?: string; description?: string; default?: unknown }
+  baseMeta: { title?: string; description?: string; default?: unknown },
+  doc?: LoadedDocument,
+  ctx?: RefResolutionContext
 ): ArrayTypeNode {
   if (!('items' in node) || !isPlainObject(node.items)) {
     throw new SchemaValidationError(
@@ -317,7 +363,7 @@ function parseArrayNode(
     );
   }
 
-  const items = parseSchemaNode(node.items, `${pointer}/items`);
+  const items = parseSchemaNode(node.items, `${pointer}/items`, doc, ctx);
   const arrNode: ArrayTypeNode = {
     kind: 'array',
     items,
