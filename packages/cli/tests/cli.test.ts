@@ -163,7 +163,11 @@ describe('Package & CLI Integration Tests', () => {
     expect(fs.existsSync(path.join(outDir, 'example.types.ts'))).toBe(true);
     expect(fs.existsSync(path.join(outDir, 'example.zod.ts'))).toBe(true);
     expect(fs.existsSync(path.join(outDir, 'example.model.ts'))).toBe(true);
-    expect(fs.existsSync(path.join(outDir, 'example.sql'))).toBe(false);
+    expect(fs.existsSync(path.join(outDir, 'example.sql'))).toBe(true);
+
+    const sqlCode = fs.readFileSync(path.join(outDir, 'example.sql'), 'utf-8');
+    expect(sqlCode).toContain('CREATE TABLE users (');
+    expect(sqlCode).toContain('id UUID PRIMARY KEY DEFAULT gen_random_uuid()');
 
     const tsCode = fs.readFileSync(path.join(outDir, 'example.types.ts'), 'utf-8');
     expect(tsCode).toContain('export interface User {');
@@ -267,12 +271,21 @@ describe('Package & CLI Integration Tests', () => {
     expect(badExit).toBe(1);
     expect(badStderr).toContain('Invalid JSON Schema Draft 2020-12 document');
 
+    const pgOutDir = path.join(tmpDir, 'pg-only');
+    execFileSync(
+      process.execPath,
+      [CLI_BIN, 'generate', '-i', path.join(REPO_ROOT, 'example.schema.json'), '-o', pgOutDir, '-t', 'postgres'],
+      { encoding: 'utf-8' }
+    );
+    expect(fs.existsSync(path.join(pgOutDir, 'example.sql'))).toBe(true);
+    expect(fs.existsSync(path.join(pgOutDir, 'example.types.ts'))).toBe(false);
+
     let targetExit: number | null = null;
     let targetStderr = '';
     try {
       execFileSync(
         process.execPath,
-        [CLI_BIN, 'generate', '-i', path.join(REPO_ROOT, 'example.schema.json'), '-t', 'postgres'],
+        [CLI_BIN, 'generate', '-i', path.join(REPO_ROOT, 'example.schema.json'), '-t', 'invalid_target'],
         { encoding: 'utf-8', stdio: 'pipe' }
       );
     } catch (err: any) {
@@ -280,6 +293,6 @@ describe('Package & CLI Integration Tests', () => {
       targetStderr = err.stderr?.toString() || '';
     }
     expect(targetExit).toBe(1);
-    expect(targetStderr).toContain('PostgreSQL generator currently only supports legacy');
+    expect(targetStderr).toContain('Unknown generator target "invalid_target"');
   });
 });

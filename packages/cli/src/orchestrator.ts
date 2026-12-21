@@ -95,14 +95,7 @@ export function processSchemaFile(
     });
   }
 
-  const selectedTargets: GeneratorTarget[] =
-    targets ?? (legacy ? ['ts', 'zod', 'mongoose', 'postgres'] : ['ts', 'zod', 'mongoose']);
-
-  if (!legacy && selectedTargets.includes('postgres')) {
-    throw new Error(
-      'PostgreSQL generator currently only supports legacy { name, fields } schemas. Use --targets ts,zod,mongoose for JSON Schema Draft 2020-12 files.'
-    );
-  }
+  const selectedTargets: GeneratorTarget[] = targets ?? ['ts', 'zod', 'mongoose', 'postgres'];
 
   if (selectedTargets.includes('ts')) {
     fs.writeFileSync(path.join(dir, `${baseName}.types.ts`), generateTypeScript(graph));
@@ -113,8 +106,8 @@ export function processSchemaFile(
   if (selectedTargets.includes('mongoose')) {
     fs.writeFileSync(path.join(dir, `${baseName}.model.ts`), generateMongoose(graph));
   }
-  if (legacy && selectedTargets.includes('postgres')) {
-    fs.writeFileSync(path.join(dir, `${baseName}.sql`), generatePostgres(legacy));
+  if (selectedTargets.includes('postgres')) {
+    fs.writeFileSync(path.join(dir, `${baseName}.sql`), generatePostgres(graph));
   }
 
   console.log(`Generated outputs for ${baseName} in ${dir}`);
