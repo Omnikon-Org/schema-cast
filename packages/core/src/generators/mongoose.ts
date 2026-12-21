@@ -1,84 +1,237 @@
-import { SchemaDefinition, FieldDefinition } from '../types';
+import { legacySchemaToGraph } from '../compiler/jsonSchemaParser';
+import {
+  ArrayTypeNode,
+  ObjectTypeNode,
+  PrimitiveTypeNode,
+  PropertyNode,
+  ScalarValue,
+  SchemaGraph,
+  TypeNode,
+} from '../ir';
+import { SchemaDefinition } from '../types';
+import { sanitizeTypeName } from './typescript';
 
-export function generateMongoose(schema: SchemaDefinition): string {
-  const lines: string[] = [];
-  lines.push(`import { Schema } from 'mongoose';\n`);
-  lines.push(`export const ${schema.name}Schema = new Schema({`);
+function isSchemaGraph(input: SchemaGraph | SchemaDefinition): input is SchemaGraph {
+  return 'version' in input && 'root' in input;
+}
 
-  for (const field of schema.fields) {
-    // Skip 'id' if it's primary, as MongoDB uses '_id' by default
-    if (field.primary && field.name === 'id') {
+export function toSingleQuotedJsString(value: string): string {
+  const escaped = value
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r')
+    .replace(/\t/g, '\\t')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+  return `'${escaped}'`;
+}
+
+function formatJsScalar(value: ScalarValue): string {
+  if (typeof value === 'string') return toSingleQuotedJsString(value);
+  return String(value);
+}
+
+function formatPropertyKey(key: string): string {
+  return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? key : toSingleQuotedJsString(key);
+}
+
+export function generateMongoose(input: SchemaGraph | SchemaDefinition): string {
+  const graph = isSchemaGraph(input) ? input : legacySchemaToGraph(input);
+  const rootName = sanitizeTypeName(graph.root.name);
+  const schemaVar = `${rootName}Schema`;
+
+  const lines: string[] = ["import { Schema } from 'mongoose';", ''];
+  if (graph.root.description) {
+    lines.push(`/** ${graph.root.description} */`);
+  }
+  lines.push(`export const ${schemaVar} = new Schema({`);
+
+  for (const prop of Object.values(graph.root.properties)) {
+    // Skip 'id' if it is marked as primaryKey, as MongoDB uses '_id' by default.
+    if (prop.metadata?.primaryKey && prop.name === 'id') {
       continue;
     }
-    lines.push(generateField(field, '  '));
+    lines.push(renderProperty(prop, '  ', graph));
   }
 
-  lines.push(`});\n`);
+  lines.push('});');
+  lines.push('');
   return lines.join('\n');
 }
 
-function generateField(field: FieldDefinition, indent: string): string {
-  if (field.type === 'object') {
-    const lines = [`${indent}${field.name}: {`];
-    const nextIndent = indent + '  ';
-    for (const f of (field as any).fields) {
-      lines.push(generateField(f as FieldDefinition, nextIndent));
+function renderProperty(prop: PropertyNode, indent: string, graph: SchemaGraph): string {
+  const key = formatPropertyKey(prop.name);
+  const comments: string[] = [];
+  if (prop.description) comments.push(prop.description);
+  if (prop.metadata?.primaryKey) comments.push('primaryKey');
+  const commentPrefix = comments.length > 0 ? `${indent}// ${comments.join(' | ')}\n` : '';
+
+  const typeNode = resolveEmbeddedRef(prop.type, graph);
+
+  if (typeNode.kind === 'object') {
+    const entries = Object.values(typeNode.properties);
+    if (entries.length === 0) {
+      return `${commentPrefix}${indent}${key}: { type: Schema.Types.Mixed },`;
     }
-    lines.push(`${indent}},`);
-    return lines.join('\n');
+    const nextIndent = `${indent}  `;
+    const inner = entries.map((child) => renderProperty(child, nextIndent, graph)).join('\n');
+    return `${commentPrefix}${indent}${key}: {\n${inner}\n${indent}},`;
   }
 
-  const props: string[] = [];
-  
-  if (field.type === 'array') {
-    if ((field as any).items.type === 'object') {
-      const lines = [`type: [{`];
-      const nextIndent = indent + '  ';
-      for (const f of (field as any).items.fields) {
-        lines.push(generateField(f as FieldDefinition, nextIndent));
-      }
-      lines.push(`${indent}}]`);
-      // Since it spans multiple lines, we can't easily join it with commas on a single line.
-      // We will assemble this specific case differently.
-      return `${indent}${field.name}: {\n${indent}  type: [{\n${(field as any).items.fields.map((f: any) => generateField(f as FieldDefinition, indent + '    ')).join('\n')}\n${indent}  }]\n${indent}},`;
-    } else {
-      const typeStr = getPrimitiveType((field as any).items.type);
-      props.push(`type: [${typeStr}]`);
-    }
-  } else {
-    props.push(`type: ${getPrimitiveType(field.type)}`);
+  if (typeNode.kind === 'array') {
+    return `${commentPrefix}${renderArrayProperty(prop, typeNode, key, indent, graph)}`;
   }
 
-  if (field.required) props.push(`required: true`);
-  if (field.unique) props.push(`unique: true`);
-  
-  if ('default' in field && field.default !== undefined) {
-    if (typeof field.default === 'string') {
-      props.push(`default: '${field.default}'`);
-    } else {
-      props.push(`default: ${field.default}`);
-    }
-  }
-
-  if (field.type === 'enum') {
-    const vals = (field as any).values.map((v: string) => `'${v}'`).join(', ');
-    props.push(`enum: [${vals}]`);
-  }
-
-  return `${indent}${field.name}: { ${props.join(', ')} },`;
+  const opts = buildScalarOptions(prop, typeNode, graph);
+  return `${commentPrefix}${indent}${key}: { ${opts.join(', ')} },`;
 }
 
-function getPrimitiveType(type: string): string {
-  switch (type) {
-    case 'string':
-    case 'uuid':
-    case 'email':
-    case 'url':
-    case 'enum':
-      return 'String';
-    case 'number': return 'Number';
-    case 'boolean': return 'Boolean';
-    case 'date': return 'Date';
-    default: return 'Schema.Types.Mixed';
+function resolveEmbeddedRef(node: TypeNode, graph: SchemaGraph): TypeNode {
+  if (node.kind === 'ref' && !node.circular) {
+    const def = graph.definitions[node.target];
+    if (def) return def.type;
   }
+  return node;
+}
+
+function renderArrayProperty(
+  prop: PropertyNode,
+  arrNode: ArrayTypeNode,
+  key: string,
+  indent: string,
+  graph: SchemaGraph
+): string {
+  const itemNode = resolveEmbeddedRef(arrNode.items, graph);
+
+  if (itemNode.kind === 'object' && Object.keys(itemNode.properties).length > 0) {
+    const nextIndent = `${indent}    `;
+    const inner = Object.values(itemNode.properties)
+      .map((child) => renderProperty(child, nextIndent, graph))
+      .join('\n');
+    const extras: string[] = [];
+    if (prop.required) extras.push(`${indent}  required: true,`);
+    if (prop.metadata?.unique) extras.push(`${indent}  unique: true,`);
+    const extraBlock = extras.length > 0 ? `\n${extras.join('\n')}` : '';
+    return `${indent}${key}: {\n${indent}  type: [{\n${inner}\n${indent}  }],${extraBlock}\n${indent}},`;
+  }
+
+  const itemTypeStr = getMongooseArrayItemType(itemNode, graph);
+  const opts: string[] = [`type: [${itemTypeStr}]`];
+  if (prop.required) opts.push('required: true');
+  if (prop.metadata?.unique) opts.push('unique: true');
+
+  const defaultVal = prop.default !== undefined ? prop.default : arrNode.default;
+  if (defaultVal !== undefined) {
+    opts.push(`default: ${formatDefaultValue(defaultVal)}`);
+  }
+
+  return `${indent}${key}: { ${opts.join(', ')} },`;
+}
+
+function getMongooseArrayItemType(node: TypeNode, graph: SchemaGraph): string {
+  const resolved = resolveEmbeddedRef(node, graph);
+  switch (resolved.kind) {
+    case 'primitive':
+      return getPrimitiveMongooseType(resolved);
+    case 'enum':
+      return getEnumMongooseType(resolved.values);
+    case 'const':
+      return typeof resolved.value === 'string'
+        ? 'String'
+        : typeof resolved.value === 'number'
+          ? 'Number'
+          : typeof resolved.value === 'boolean'
+            ? 'Boolean'
+            : 'Schema.Types.Mixed';
+    case 'array':
+      return `[${getMongooseArrayItemType(resolved.items, graph)}]`;
+    default:
+      return 'Schema.Types.Mixed';
+  }
+}
+
+function buildScalarOptions(
+  prop: PropertyNode,
+  node: TypeNode,
+  _graph: SchemaGraph
+): string[] {
+  const opts: string[] = [];
+
+  if (node.kind === 'primitive') {
+    opts.push(`type: ${getPrimitiveMongooseType(node)}`);
+  } else if (node.kind === 'enum') {
+    opts.push(`type: ${getEnumMongooseType(node.values)}`);
+  } else if (node.kind === 'const') {
+    const t =
+      typeof node.value === 'string'
+        ? 'String'
+        : typeof node.value === 'number'
+          ? 'Number'
+          : typeof node.value === 'boolean'
+            ? 'Boolean'
+            : 'Schema.Types.Mixed';
+    opts.push(`type: ${t}`);
+  } else {
+    opts.push('type: Schema.Types.Mixed');
+  }
+
+  if (prop.required) opts.push('required: true');
+  if (prop.metadata?.unique || prop.metadata?.primaryKey) opts.push('unique: true');
+
+  const defaultVal = prop.default !== undefined ? prop.default : node.default;
+  if (defaultVal !== undefined) {
+    opts.push(`default: ${formatDefaultValue(defaultVal)}`);
+  }
+
+  if (node.kind === 'enum') {
+    opts.push(`enum: [${node.values.map(formatJsScalar).join(', ')}]`);
+  } else if (node.kind === 'const') {
+    opts.push(`enum: [${formatJsScalar(node.value)}]`);
+  } else if (node.kind === 'primitive') {
+    if (node.primitive === 'string') {
+      if (node.minLength !== undefined) opts.push(`minlength: ${node.minLength}`);
+      if (node.maxLength !== undefined) opts.push(`maxlength: ${node.maxLength}`);
+      if (node.pattern !== undefined) {
+        opts.push(`match: new RegExp(${JSON.stringify(node.pattern)})`);
+      }
+    } else if (node.primitive === 'number' || node.primitive === 'integer') {
+      if (node.minimum !== undefined) opts.push(`min: ${node.minimum}`);
+      if (node.maximum !== undefined) opts.push(`max: ${node.maximum}`);
+    }
+  }
+
+  return opts;
+}
+
+function getPrimitiveMongooseType(node: PrimitiveTypeNode): string {
+  switch (node.primitive) {
+    case 'string':
+      if (node.format === 'date-time' || node.format === 'date') {
+        return 'Date';
+      }
+      return 'String';
+    case 'number':
+    case 'integer':
+      return 'Number';
+    case 'boolean':
+      return 'Boolean';
+    case 'null':
+      return 'Schema.Types.Mixed';
+  }
+}
+
+function getEnumMongooseType(values: ScalarValue[]): string {
+  if (values.every((v) => typeof v === 'string')) return 'String';
+  if (values.every((v) => typeof v === 'number')) return 'Number';
+  if (values.every((v) => typeof v === 'boolean')) return 'Boolean';
+  return 'Schema.Types.Mixed';
+}
+
+function formatDefaultValue(val: unknown): string {
+  if (typeof val === 'string') return toSingleQuotedJsString(val);
+  if (typeof val === 'number' || typeof val === 'boolean' || val === null) {
+    return String(val);
+  }
+  return JSON.stringify(val);
 }
