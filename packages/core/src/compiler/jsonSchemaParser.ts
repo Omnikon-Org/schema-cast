@@ -24,6 +24,7 @@ import {
   RefResolutionContext,
   resolveRefNode,
 } from './refResolver';
+import { assertValidJsonSchemaDocument } from './validator';
 
 export type RawJsonSchema = Record<string, unknown>;
 
@@ -89,10 +90,7 @@ export function compileJsonSchema(
   schema: RawJsonSchema,
   options: CompileOptions = {}
 ): SchemaGraph {
-  if (!isPlainObject(schema)) {
-    throw new SchemaValidationError('Schema must be a JSON object', [], '#');
-  }
-
+  assertValidJsonSchemaDocument(schema, '#');
   checkUnsupportedKeywords(schema, '#');
 
   const docId = options.baseDir

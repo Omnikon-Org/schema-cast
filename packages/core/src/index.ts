@@ -1,6 +1,7 @@
 export * from './types';
 export * from './ir';
 export * from './compiler/errors';
+export * from './compiler/validator';
 export * from './compiler/jsonSchemaParser';
 export * from './parser';
 export * from './generators/typescript';

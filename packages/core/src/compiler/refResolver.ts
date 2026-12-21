@@ -4,6 +4,7 @@ import * as yaml from 'js-yaml';
 import { DefinitionNode, ReferenceTypeNode, TypeNode } from '../ir';
 import { RefResolutionError } from './errors';
 import { extractRootMetadata } from './metadata';
+import { assertValidJsonSchemaDocument } from './validator';
 
 export type RawJsonSchema = Record<string, unknown>;
 
@@ -161,6 +162,8 @@ function loadExternalFile(
       callSitePath
     );
   }
+
+  assertValidJsonSchemaDocument(parsed, callSitePath);
 
   const loaded: LoadedDocument = {
     schema: parsed,
