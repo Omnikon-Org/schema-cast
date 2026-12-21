@@ -15,7 +15,9 @@ export async function loginCommand() {
 
   return new Promise<void>((resolve, reject) => {
     const server = http.createServer(async (req, res) => {
-      const url = new URL(req.url || '/', `http://localhost:${server.address()?.['port']}`);
+      const addr = server.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      const url = new URL(req.url || '/', `http://localhost:${port}`);
       const token = url.searchParams.get('token');
 
       if (token) {
@@ -32,7 +34,13 @@ export async function loginCommand() {
     });
 
     server.listen(0, () => {
-      const port = (server.address() as any).port;
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') {
+        server.close();
+        reject(new Error('Failed to bind local login callback server'));
+        return;
+      }
+      const port = addr.port;
       const loginUrl = `${AUTH_URL}?redirect=http://localhost:${port}`;
       console.log(`Opening browser to: ${loginUrl}`);
       
