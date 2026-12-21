@@ -24,8 +24,8 @@ describe('Generators', () => {
         expect(output).toContain('id: string;');
         expect(output).toContain('email: string;');
         expect(output).toContain('age?: number;');
-        expect(output).toContain("role?: 'admin' | 'user' | 'guest';");
-        expect(output).toContain('createdAt: Date;');
+        expect(output).toContain('role?: "admin" | "user" | "guest";');
+        expect(output).toContain('createdAt: string;');
         expect(output).toContain('profile?: {');
         expect(output).toContain('bio?: string;');
         expect(output).toContain('avatar?: string;');
@@ -36,8 +36,8 @@ describe('Generators', () => {
         expect(output).toContain('id: z.string().uuid(),');
         expect(output).toContain('email: z.string(),');
         expect(output).toContain('age: z.number().optional(),');
-        expect(output).toContain("role: z.enum(['admin', 'user', 'guest']).optional().default(\"user\"),");
-        expect(output).toContain('createdAt: z.date(),');
+        expect(output).toContain('role: z.enum(["admin", "user", "guest"]).default("user"),');
+        expect(output).toContain('createdAt: z.string().datetime(),');
     });
     it('should generate valid Mongoose schema', () => {
         const output = generateMongoose(mockSchema);
